@@ -410,7 +410,7 @@
             android:layout_marginStart="64dp"
             android:gravity="center_vertical"
             android:orientation="vertical"
-            android:background="#CC0E0E2A"
+            android:background="#EB0E0E2A"
             android:visibility="gone">
 
             <!-- Aviso de diagnóstico: cuántos canales/países se han
@@ -487,11 +487,43 @@
             android:layout_height="match_parent"
             android:layout_gravity="start"
             android:orientation="vertical"
-            android:gravity="center_vertical"
+            android:paddingTop="16dp"
+            android:paddingBottom="16dp"
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
-            android:background="#F0101030"
+            android:background="#FA101030"
             android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="6dp">
+
+                <ImageView
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:contentDescription="BH"
+                    android:src="@drawable/app_logo" />
+
+                <TextView
+                    android:id="@+id/menuTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:text="@string/app_name"
+                    android:textColor="#FFFFFF"
+                    android:textSize="22sp"
+                    android:textStyle="bold|italic"
+                    android:maxLines="1"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
 
             <TextView
                 android:id="@+id/navBuscar"
@@ -506,7 +538,7 @@
                 android:contentDescription="Buscar"
                 android:textSize="15sp"
                 android:maxLines="1"
-                android:background="@drawable/row_focus_selector"
+                android:background="@drawable/menu_item"
                 android:focusable="true"
                 android:clickable="true"
                 android:nextFocusUp="@id/navBuscar"
@@ -525,7 +557,7 @@
                 android:contentDescription="Inicio"
                 android:textSize="15sp"
                 android:maxLines="1"
-                android:background="@drawable/row_focus_selector"
+                android:background="@drawable/menu_item"
                 android:focusable="true"
                 android:clickable="true"
                 android:nextFocusUp="@id/navBuscar"
@@ -544,7 +576,7 @@
                 android:contentDescription="Canales"
                 android:textSize="15sp"
                 android:maxLines="1"
-                android:background="@drawable/row_focus_selector"
+                android:background="@drawable/menu_item"
                 android:focusable="true"
                 android:clickable="true"
                 android:nextFocusUp="@id/navInicio"
@@ -563,11 +595,16 @@
                 android:contentDescription="Películas"
                 android:textSize="15sp"
                 android:maxLines="1"
-                android:background="@drawable/row_focus_selector"
+                android:background="@drawable/menu_item"
                 android:focusable="true"
                 android:clickable="true"
                 android:nextFocusUp="@id/navCanales"
                 android:nextFocusDown="@id/navAjustes" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
 
             <TextView
                 android:id="@+id/navAjustes"
@@ -582,7 +619,7 @@
                 android:contentDescription="Ajustes"
                 android:textSize="15sp"
                 android:maxLines="1"
-                android:background="@drawable/row_focus_selector"
+                android:background="@drawable/menu_item"
                 android:focusable="true"
                 android:clickable="true"
                 android:nextFocusUp="@id/navPeliculas"

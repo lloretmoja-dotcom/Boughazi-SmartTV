@@ -1039,12 +1039,12 @@ class MainActivity : AppCompatActivity() {
             channelsList.visibility == View.VISIBLE
         val moviesOpen = isMoviesOpen()
         topNavBar.visibility = if (browserOpen || moviesOpen) View.VISIBLE else View.GONE
-        val active = ContextCompat.getColor(this, R.color.accent_blue)
-        val idle = ContextCompat.getColor(this, R.color.muted_gray)
+        val color = ContextCompat.getColor(this, R.color.white)
         menuItems().forEach { item ->
             val selected = (item == navPeliculas && moviesOpen) ||
                 (item == navCanales && browserOpen && !moviesOpen)
-            val color = if (selected) active else idle
+            item.isSelected = selected
+            item.setTypeface(null, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
             item.setTextColor(color)
             item.compoundDrawablesRelative[0]?.mutate()?.setTint(color)
         }
@@ -1061,6 +1061,7 @@ class MainActivity : AppCompatActivity() {
             width = (widthDp * resources.displayMetrics.density).toInt()
         }
         menuItems().forEach { it.text = if (expanded) it.contentDescription else "" }
+        findViewById<View>(R.id.menuTitle).visibility = if (expanded) View.VISIBLE else View.GONE
     }
 
     // ===================== ZONA DE PELÍCULAS =====================
