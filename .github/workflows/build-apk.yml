@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   build:
@@ -122,3 +123,12 @@ jobs:
           replacesArtifacts: true
           artifacts: app/build/outputs/apk/debug/app-debug.apk
           token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Cuando la compilación la lanza el robot (al aplicar un paquete),
+      # GitHub no encadena "Registrar versión" solo: se lanza desde aquí
+      # para que la versión salga como "pendiente" en el panel.
+      - name: Apuntar la versión en el panel
+        if: github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run registrar-version.yml --ref main -f numero_compilacion=${{ github.run_number }}
