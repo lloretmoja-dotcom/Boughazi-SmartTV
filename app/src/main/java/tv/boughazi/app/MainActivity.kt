@@ -1056,11 +1056,19 @@ class MainActivity : AppCompatActivity() {
     /** El menú se ensancha y enseña los nombres solo mientras el mando está en él. */
     private fun updateMenuWidth() {
         val expanded = topNavBar.hasFocus()
-        val widthDp = if (expanded) 190 else 64
+        val density = resources.displayMetrics.density
+        // Abierto: oscurece toda la pantalla. Cerrado: franja estrecha de iconos.
         topNavBar.layoutParams = topNavBar.layoutParams.apply {
-            width = (widthDp * resources.displayMetrics.density).toInt()
+            width = if (expanded) android.view.ViewGroup.LayoutParams.MATCH_PARENT else (64 * density).toInt()
         }
-        menuItems().forEach { it.text = if (expanded) it.contentDescription else "" }
+        topNavBar.setBackgroundColor(if (expanded) 0xEB0C0C1E.toInt() else 0xFA101030.toInt())
+        menuItems().forEach { item ->
+            item.text = if (expanded) item.contentDescription else ""
+            item.layoutParams = item.layoutParams.apply {
+                width = if (expanded) android.view.ViewGroup.LayoutParams.WRAP_CONTENT else (48 * density).toInt()
+            }
+            item.nextFocusRightId = if (isMoviesOpen()) R.id.moviesList else R.id.categoriesList
+        }
         findViewById<View>(R.id.menuTitle).visibility = if (expanded) View.VISIBLE else View.GONE
     }
 
