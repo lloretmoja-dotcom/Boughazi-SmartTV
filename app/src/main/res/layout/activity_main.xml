@@ -405,11 +405,12 @@
         <!-- Categorías (izquierda) -->
         <LinearLayout
             android:id="@+id/categoriesColumn"
-            android:layout_width="220dp"
+            android:layout_width="230dp"
             android:layout_height="match_parent"
-            android:layout_marginTop="56dp"
+            android:layout_marginStart="64dp"
+            android:gravity="center_vertical"
             android:orientation="vertical"
-            android:background="#000000"
+            android:background="#CC0E0E2A"
             android:visibility="gone">
 
             <!-- Aviso de diagnóstico: cuántos canales/países se han
@@ -432,22 +433,18 @@
                 android:layout_height="0dp"
                 android:layout_weight="1"
                 android:paddingTop="8dp"
-                android:clipToPadding="false"
-                android:nextFocusUp="@id/navCanales" />
+                android:clipToPadding="false" />
         </LinearLayout>
 
         <!-- Canales de la categoría elegida -->
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/channelsList"
-            android:layout_width="280dp"
+            android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:layout_gravity="start"
-            android:layout_marginStart="220dp"
-            android:layout_marginTop="56dp"
-            android:background="#0D0D0D"
-            android:paddingTop="24dp"
+            android:layout_marginStart="294dp"
+            android:background="#990E0E2A"
+            android:padding="12dp"
             android:clipToPadding="false"
-            android:nextFocusUp="@id/navCanales"
             android:visibility="gone" />
 
         <!-- ============ ZONA DE PELÍCULAS ============
@@ -457,7 +454,7 @@
             android:id="@+id/moviesSection"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:paddingTop="56dp"
+            android:paddingStart="64dp"
             android:background="#000000"
             android:clickable="true"
             android:visibility="gone">
@@ -483,74 +480,113 @@
                 android:textSize="18sp" />
         </FrameLayout>
 
-        <!-- ============ BARRA SUPERIOR: Inicio · Películas · Canales ============
-             Aparece arriba del todo cuando se abre el menú (OK o flecha
-             arriba viendo la tele) o la zona de películas. -->
+        <!-- Menú lateral: solo iconos; al entrar en él con el mando se abren los nombres -->
         <LinearLayout
             android:id="@+id/topNavBar"
-            android:layout_width="match_parent"
-            android:layout_height="56dp"
-            android:layout_gravity="top"
-            android:orientation="horizontal"
-            android:background="#000000"
+            android:layout_width="64dp"
+            android:layout_height="match_parent"
+            android:layout_gravity="start"
+            android:orientation="vertical"
+            android:gravity="center_vertical"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:background="#F0101030"
             android:visibility="gone">
 
-            <FrameLayout
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1">
-                <ImageView
-                    android:id="@+id/navInicio"
-                    android:layout_width="72dp"
-                    android:layout_height="44dp"
-                    android:layout_gravity="center"
-                    android:padding="10dp"
-                    android:src="@drawable/ic_nav_home"
-                    android:contentDescription="Inicio"
-                    android:background="@drawable/row_focus_selector"
-                    android:focusable="true"
-                    android:clickable="true"
-                    android:nextFocusRight="@id/navPeliculas"
-                    android:nextFocusDown="@id/categoriesList" />
-            </FrameLayout>
+            <TextView
+                android:id="@+id/navBuscar"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginBottom="6dp"
+                android:gravity="center_vertical"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:drawableStart="@drawable/ic_nav_search"
+                android:drawablePadding="14dp"
+                android:contentDescription="Buscar"
+                android:textSize="15sp"
+                android:maxLines="1"
+                android:background="@drawable/row_focus_selector"
+                android:focusable="true"
+                android:clickable="true"
+                android:nextFocusUp="@id/navBuscar"
+                android:nextFocusDown="@id/navInicio" />
 
-            <FrameLayout
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1">
-                <ImageView
-                    android:id="@+id/navPeliculas"
-                    android:layout_width="72dp"
-                    android:layout_height="44dp"
-                    android:layout_gravity="center"
-                    android:padding="10dp"
-                    android:src="@drawable/ic_nav_movies"
-                    android:contentDescription="Películas"
-                    android:background="@drawable/row_focus_selector"
-                    android:focusable="true"
-                    android:clickable="true"
-                    android:nextFocusLeft="@id/navInicio"
-                    android:nextFocusRight="@id/navCanales" />
-            </FrameLayout>
+            <TextView
+                android:id="@+id/navInicio"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginBottom="6dp"
+                android:gravity="center_vertical"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:drawableStart="@drawable/ic_nav_home"
+                android:drawablePadding="14dp"
+                android:contentDescription="Inicio"
+                android:textSize="15sp"
+                android:maxLines="1"
+                android:background="@drawable/row_focus_selector"
+                android:focusable="true"
+                android:clickable="true"
+                android:nextFocusUp="@id/navBuscar"
+                android:nextFocusDown="@id/navCanales" />
 
-            <FrameLayout
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1">
-                <ImageView
-                    android:id="@+id/navCanales"
-                    android:layout_width="72dp"
-                    android:layout_height="44dp"
-                    android:layout_gravity="center"
-                    android:padding="10dp"
-                    android:src="@drawable/ic_nav_tv"
-                    android:contentDescription="Canales"
-                    android:background="@drawable/row_focus_selector"
-                    android:focusable="true"
-                    android:clickable="true"
-                    android:nextFocusLeft="@id/navPeliculas"
-                    android:nextFocusDown="@id/categoriesList" />
-            </FrameLayout>
+            <TextView
+                android:id="@+id/navCanales"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginBottom="6dp"
+                android:gravity="center_vertical"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:drawableStart="@drawable/ic_nav_tv"
+                android:drawablePadding="14dp"
+                android:contentDescription="Canales"
+                android:textSize="15sp"
+                android:maxLines="1"
+                android:background="@drawable/row_focus_selector"
+                android:focusable="true"
+                android:clickable="true"
+                android:nextFocusUp="@id/navInicio"
+                android:nextFocusDown="@id/navPeliculas" />
+
+            <TextView
+                android:id="@+id/navPeliculas"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginBottom="6dp"
+                android:gravity="center_vertical"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:drawableStart="@drawable/ic_nav_movies"
+                android:drawablePadding="14dp"
+                android:contentDescription="Películas"
+                android:textSize="15sp"
+                android:maxLines="1"
+                android:background="@drawable/row_focus_selector"
+                android:focusable="true"
+                android:clickable="true"
+                android:nextFocusUp="@id/navCanales"
+                android:nextFocusDown="@id/navAjustes" />
+
+            <TextView
+                android:id="@+id/navAjustes"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginBottom="6dp"
+                android:gravity="center_vertical"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:drawableStart="@drawable/ic_nav_settings"
+                android:drawablePadding="14dp"
+                android:contentDescription="Ajustes"
+                android:textSize="15sp"
+                android:maxLines="1"
+                android:background="@drawable/row_focus_selector"
+                android:focusable="true"
+                android:clickable="true"
+                android:nextFocusUp="@id/navPeliculas"
+                android:nextFocusDown="@id/navAjustes" />
         </LinearLayout>
 
         <!-- OSD: aviso flotante al cambiar de canal -->

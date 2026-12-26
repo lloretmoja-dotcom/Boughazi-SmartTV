@@ -121,6 +121,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var loadingOverlay: View
     private lateinit var favorites: FavoritesStore
     private val favCategory = "★ Favoritos"
+    private val allCategory = "Todos los canales"
+    private val searchCategory = "Búsqueda"
+    private var searchQuery = ""
+    private lateinit var navBuscar: TextView
+    private lateinit var navAjustes: TextView
     // true cuando el canal actual se eligió desde "★ Favoritos": entonces CH+,
     // CH− y los números se mueven solo entre los favoritos.
     private var favoritesMode = false
@@ -139,9 +144,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var moviesStatus: TextView
     private lateinit var movieAdapter: MovieAdapter
     private var moviesLoadedOnce = false
-    private lateinit var navInicio: ImageView
-    private lateinit var navPeliculas: ImageView
-    private lateinit var navCanales: ImageView
+    private lateinit var navInicio: TextView
+    private lateinit var navPeliculas: TextView
+    private lateinit var navCanales: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -180,6 +185,8 @@ class MainActivity : AppCompatActivity() {
         navInicio = findViewById(R.id.navInicio)
         navPeliculas = findViewById(R.id.navPeliculas)
         navCanales = findViewById(R.id.navCanales)
+        navBuscar = findViewById(R.id.navBuscar)
+        navAjustes = findViewById(R.id.navAjustes)
 
         setupWelcomeSection()
         setupLoginPanel()
@@ -587,7 +594,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         categoriesList.layoutManager = LinearLayoutManager(this)
-        channelsList.layoutManager = LinearLayoutManager(this)
+        val screenDp = resources.displayMetrics.widthPixels / resources.displayMetrics.density
+        channelsList.layoutManager = GridLayoutManager(this, ((screenDp - 318f) / 170f).toInt().coerceIn(2, 6))
 
         lifecycleScope.launch {
             loadingText.text = "Cargando canales…"
@@ -913,15 +921,30 @@ class MainActivity : AppCompatActivity() {
     private fun displayCategories(): List<String> {
         val favIds = favorites.ids()
         val hasFavs = favIds.isNotEmpty() && allChannels.any { it.id in favIds }
-        return if (hasFavs) listOf(favCategory) + categories else categories
+        val all = categories + allCategory
+        return if (hasFavs) listOf(favCategory) + all else all
+    }
+
+    private fun channelsFor(category: String): List<Channel> = when (category) {
+        favCategory -> {
+            val favIds = favorites.ids()
+            allChannels.filter { it.id in favIds }
+        }
+        allCategory -> allChannels
+        searchCategory -> allChannels.filter { it.name.contains(searchQuery, ignoreCase = true) }
+        else -> allChannels.filter { it.category == category }
     }
 
     private fun refreshCategoryList() {
         val cats = displayCategories()
         categoriesList.adapter = RowAdapter(
             cats.map {
-                if (it == favCategory) RowItem(flag = "⭐", title = "Favoritos")
-                else RowItem(flag = CountryFlags.flagFor(it), title = it)
+                val count = channelsFor(it).size.toString()
+                when (it) {
+                    favCategory -> RowItem(flag = "⭐", title = "Favoritos", subtitle = count)
+                    allCategory -> RowItem(flag = "📺", title = it, subtitle = count)
+                    else -> RowItem(flag = CountryFlags.flagFor(it), title = it, subtitle = count)
+                }
             }
         ) { position -> onCategorySelected(cats[position]) }
     }
@@ -931,38 +954,29 @@ class MainActivity : AppCompatActivity() {
 
     private fun onCategorySelected(category: String) {
         currentlyViewedCategory = category
-        val channelsInCategory = if (category == favCategory) {
-            val favIds = favorites.ids()
-            allChannels.filter { it.id in favIds }
-        } else {
-            allChannels.filter { it.category == category }
-        }
-        channelsList.adapter = RowAdapter(
-            channelsInCategory.mapIndexed { idx, it -> RowItem(title = rowTitle(idx, it)) },
+        val channelsInCategory = channelsFor(category)
+        channelsList.adapter = ChannelAdapter(
+            lifecycleScope,
+            channelsInCategory,
+            title = { idx, channel -> rowTitle(idx, channel) },
             onLongSelect = { position ->
                 // OK mantenido sobre un canal: lo añade o lo quita de favoritos.
                 val chosen = channelsInCategory[position]
-                val hadFavs = displayCategories().contains(favCategory)
                 val nowFav = favorites.toggle(chosen.id)
-                android.widget.Toast.makeText(
+                Toast.makeText(
                     this,
                     if (nowFav) "★ Añadido a favoritos" else "Quitado de favoritos",
-                    android.widget.Toast.LENGTH_SHORT
+                    Toast.LENGTH_SHORT
                 ).show()
-                val hasFavsNow = displayCategories().contains(favCategory)
-                if (category == favCategory) {
-                    if (hasFavsNow) {
-                        onCategorySelected(favCategory)
-                    } else {
-                        channelsList.visibility = View.GONE
-                        currentlyViewedCategory = null
-                        refreshCategoryList()
-                        categoriesList.requestFocus()
-                    }
+                refreshCategoryList()
+                if (category == favCategory && channelsFor(favCategory).isEmpty()) {
+                    channelsList.visibility = View.GONE
+                    currentlyViewedCategory = null
+                    categoriesList.requestFocus()
+                } else if (category == favCategory) {
+                    onCategorySelected(favCategory)
                 } else {
-                    (channelsList.adapter as? RowAdapter)
-                        ?.updateItem(position, RowItem(title = rowTitle(position, chosen)))
-                    if (hadFavs != hasFavsNow) refreshCategoryList()
+                    channelsList.adapter?.notifyItemChanged(position, "fav")
                 }
             }
         ) { position ->
@@ -976,12 +990,40 @@ class MainActivity : AppCompatActivity() {
         channelsList.requestFocus()
     }
 
+    private fun openSearch() {
+        val input = EditText(this)
+        input.hint = "Nombre del canal"
+        input.setSingleLine()
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Buscar canal")
+            .setView(input)
+            .setPositiveButton("Buscar") { _, _ ->
+                searchQuery = input.text.toString().trim()
+                if (searchQuery.isEmpty()) return@setPositiveButton
+                showChannelBrowser()
+                if (channelsFor(searchCategory).isEmpty()) {
+                    Toast.makeText(this, "No hay canales con ese nombre", Toast.LENGTH_SHORT).show()
+                } else {
+                    onCategorySelected(searchCategory)
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
     // ===================== BARRA SUPERIOR + PELÍCULAS =====================
 
     private fun setupTopNav() {
         navInicio.setOnClickListener { goHome() }
         navPeliculas.setOnClickListener { showMovies() }
         navCanales.setOnClickListener { showChannelBrowser() }
+        navBuscar.setOnClickListener { openSearch() }
+        navAjustes.setOnClickListener {
+            hideMovies()
+            openPairingScreen()
+        }
+        menuItems().forEach { item -> item.setOnFocusChangeListener { _, _ -> topNavBar.post { updateMenuWidth() } } }
+        updateMenuWidth()
         updateTopNav()
     }
 
@@ -999,9 +1041,26 @@ class MainActivity : AppCompatActivity() {
         topNavBar.visibility = if (browserOpen || moviesOpen) View.VISIBLE else View.GONE
         val active = ContextCompat.getColor(this, R.color.accent_blue)
         val idle = ContextCompat.getColor(this, R.color.muted_gray)
-        navInicio.setColorFilter(idle)
-        navPeliculas.setColorFilter(if (moviesOpen) active else idle)
-        navCanales.setColorFilter(if (browserOpen && !moviesOpen) active else idle)
+        menuItems().forEach { item ->
+            val selected = (item == navPeliculas && moviesOpen) ||
+                (item == navCanales && browserOpen && !moviesOpen)
+            val color = if (selected) active else idle
+            item.setTextColor(color)
+            item.compoundDrawablesRelative[0]?.mutate()?.setTint(color)
+        }
+    }
+
+    private fun menuItems(): List<TextView> =
+        listOf(navBuscar, navInicio, navCanales, navPeliculas, navAjustes)
+
+    /** El menú se ensancha y enseña los nombres solo mientras el mando está en él. */
+    private fun updateMenuWidth() {
+        val expanded = topNavBar.hasFocus()
+        val widthDp = if (expanded) 190 else 64
+        topNavBar.layoutParams = topNavBar.layoutParams.apply {
+            width = (widthDp * resources.displayMetrics.density).toInt()
+        }
+        menuItems().forEach { it.text = if (expanded) it.contentDescription else "" }
     }
 
     // ===================== ZONA DE PELÍCULAS =====================
