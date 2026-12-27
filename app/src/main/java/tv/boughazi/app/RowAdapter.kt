@@ -37,6 +37,7 @@ class RowAdapter(
     override fun onBindViewHolder(holder: RowViewHolder, position: Int) {
         val item = items[position]
         holder.flag.text = item.flag
+        holder.flag.visibility = if (item.flag.isEmpty()) View.GONE else View.VISIBLE
         holder.title.text = item.title
         holder.subtitle.text = item.subtitle
         holder.itemView.setOnClickListener { onSelect(position) }

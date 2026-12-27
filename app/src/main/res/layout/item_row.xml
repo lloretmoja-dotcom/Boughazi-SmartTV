@@ -24,7 +24,8 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:textColor="@color/white"
+        android:textColor="@color/row_text"
+        android:duplicateParentState="true"
         android:textSize="15sp"
         android:maxLines="1"
         android:ellipsize="end" />
@@ -34,6 +35,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp"
-        android:textColor="@color/muted_gray"
+        android:textColor="@color/row_count"
+        android:duplicateParentState="true"
         android:textSize="13sp" />
 </LinearLayout>

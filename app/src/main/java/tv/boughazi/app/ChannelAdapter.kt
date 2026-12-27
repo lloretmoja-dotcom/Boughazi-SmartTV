@@ -8,7 +8,7 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.CoroutineScope
 
-/** Cuadrícula de canales: cada tarjeta lleva el logo y el nombre. */
+/** Lista de canales: tarjeta con el logo y, al lado, nombre y país. */
 class ChannelAdapter(
     private val scope: CoroutineScope,
     private val channels: List<Channel>,
@@ -20,6 +20,7 @@ class ChannelAdapter(
     class Holder(view: View) : RecyclerView.ViewHolder(view) {
         val logo: ImageView = view.findViewById(R.id.channel_logo)
         val name: TextView = view.findViewById(R.id.channel_name)
+        val country: TextView = view.findViewById(R.id.channel_country)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder =
@@ -28,6 +29,7 @@ class ChannelAdapter(
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val channel = channels[position]
         holder.name.text = title(position, channel)
+        holder.country.text = channel.category
         ImageLoader.load(scope, channel.logoUrl, holder.logo)
         holder.itemView.setOnClickListener { onSelect(position) }
         holder.itemView.setOnLongClickListener {

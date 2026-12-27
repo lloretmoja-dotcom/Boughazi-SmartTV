@@ -129,6 +129,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var favorites: FavoritesStore
     private val favCategory = "★ Favoritos"
     private val allCategory = "Todos los canales"
+    private val pickCountry = "Elegir país"
     private val searchCategory = "Búsqueda"
     private var searchQuery = ""
     private lateinit var navBuscar: TextView
@@ -137,7 +138,6 @@ class MainActivity : AppCompatActivity() {
     // CH− y los números se mueven solo entre los favoritos.
     private var favoritesMode = false
     private lateinit var introView: IntroView
-    private var introPlayer: android.media.MediaPlayer? = null
     private var overlayShownAt = 0L
     private lateinit var debugInfoText: TextView
     private lateinit var pairingSection: View
@@ -620,7 +620,7 @@ class MainActivity : AppCompatActivity() {
 
         categoriesList.layoutManager = LinearLayoutManager(this)
         val screenDp = resources.displayMetrics.widthPixels / resources.displayMetrics.density
-        channelsList.layoutManager = GridLayoutManager(this, ((screenDp - 318f) / 170f).toInt().coerceIn(2, 6))
+        channelsList.layoutManager = LinearLayoutManager(this)
 
         lifecycleScope.launch {
             loadingText.text = "Cargando canales…"
@@ -876,26 +876,11 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.adContainer).visibility = View.GONE
         overlayShownAt = android.os.SystemClock.elapsedRealtime()
         introView.start()
-        playIntroMusic()
         // Red de seguridad: si algo se queda colgado, a los 20 s se quita sola.
         loadingOverlay.postDelayed({ hideLoadingOverlay() }, 20000L)
     }
 
-    private fun playIntroMusic() {
-        stopIntroMusic()
-        introPlayer = try {
-            android.media.MediaPlayer.create(this, R.raw.intro_bh)?.apply { start() }
-        } catch (e: Exception) {
-            null // si la tele no puede reproducirla, la entrada sigue sin música
-        }
-    }
-
-    private fun stopIntroMusic() {
-        introPlayer?.release()
-        introPlayer = null
-    }
-
-    /** Termina la entrada (cuando acaba la música) y devuelve el sonido al canal. */
+    /** Termina la entrada y devuelve el sonido al canal. */
     private fun hideLoadingOverlay() {
         if (loadingOverlay.visibility != View.VISIBLE) return
         val pending = IntroView.DURATION_MS - (android.os.SystemClock.elapsedRealtime() - overlayShownAt)
@@ -906,7 +891,6 @@ class MainActivity : AppCompatActivity() {
         loadingOverlay.animate().alpha(0f).setDuration(400L).withEndAction {
             loadingOverlay.visibility = View.GONE
             findViewById<View>(R.id.adContainer).visibility = View.VISIBLE
-            stopIntroMusic()
             exoPlayer?.volume = 1f
             if (countryPromptPending) {
                 countryPromptPending = false
@@ -965,14 +949,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Países + (si hay) la carpeta "★ Favoritos" arriba del todo. */
-    private fun displayCategories(): List<String> {
-        val favIds = favorites.ids()
-        val hasFavs = favIds.isNotEmpty() && allChannels.any { it.id in favIds }
-        // El país elegido sale el primero.
-        val country = savedCountry()
-        val all = categories.sortedByDescending { it == country } + allCategory
-        return if (hasFavs) listOf(favCategory) + all else all
-    }
+    /** Como en la referencia: Favoritos, el país elegido y Todos los canales. */
+    private fun displayCategories(): List<String> =
+        listOf(favCategory, chosenCountry() ?: pickCountry, allCategory)
+
+    /** El país elegido, solo si todavía tiene canales. */
+    private fun chosenCountry(): String? = savedCountry()?.takeIf { it in categories }
 
     private fun channelsFor(category: String): List<Channel> = when (category) {
         favCategory -> {
@@ -990,12 +972,22 @@ class MainActivity : AppCompatActivity() {
             cats.map {
                 val count = channelsFor(it).size.toString()
                 when (it) {
-                    favCategory -> RowItem(flag = "⭐", title = "Favoritos", subtitle = count)
-                    allCategory -> RowItem(flag = "📺", title = it, subtitle = count)
-                    else -> RowItem(flag = CountryFlags.flagFor(it), title = it, subtitle = count)
+                    favCategory -> RowItem(title = "Favoritos", subtitle = count)
+                    allCategory -> RowItem(title = it, subtitle = count)
+                    pickCountry -> RowItem(title = "Elegir país  ▾")
+                    else -> RowItem(title = it, subtitle = "▾")
                 }
             }
-        ) { position -> onCategorySelected(cats[position]) }
+        ) { position ->
+            val picked = cats[position]
+            when {
+                // La fila del país abre las tarjetas para cambiarlo.
+                picked != favCategory && picked != allCategory -> chooseCountry()
+                picked == favCategory && channelsFor(favCategory).isEmpty() ->
+                    Toast.makeText(this, "Mantén OK sobre un canal para guardarlo", Toast.LENGTH_LONG).show()
+                else -> onCategorySelected(picked)
+            }
+        }
     }
 
     private fun rowTitle(idx: Int, channel: Channel): String =
@@ -1140,19 +1132,19 @@ class MainActivity : AppCompatActivity() {
             playChannel(index)
             showChannelBrowser()
             onCategorySelected(chosen)
+        } else {
+            showChannelBrowser()
         }
     }
 
     private fun openSettings() {
+        val options = mutableListOf("Elegir mi país")
+        // Solo aparece en las teles que ya estaban vinculadas, para poder volver.
+        if (activePairing != null) options.add("Volver a la lista oficial")
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("Ajustes")
-            .setItems(arrayOf("Elegir mi país", "Vincular por código")) { _, which ->
-                if (which == 0) {
-                    chooseCountry()
-                } else {
-                    hideMovies()
-                    openPairingScreen()
-                }
+            .setItems(options.toTypedArray()) { _, which ->
+                if (which == 0) chooseCountry() else unlinkPairing()
             }
             .show()
     }
@@ -1403,7 +1395,9 @@ class MainActivity : AppCompatActivity() {
         hideMovies()
         categoriesColumn.visibility = View.VISIBLE
         updateTopNav()
-        categoriesList.requestFocus()
+        // Se abren directamente los canales del país elegido.
+        val list = chosenCountry() ?: allCategory
+        if (allChannels.isEmpty()) categoriesList.requestFocus() else onCategorySelected(list)
     }
 
     /**
@@ -1743,7 +1737,6 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         handler.removeCallbacks(stallWatchdog)
-        stopIntroMusic()
         exoPlayer?.stop()
         retryRunnable?.let { handler.removeCallbacks(it) }
         presenceRunnable?.let { handler.removeCallbacks(it) }
@@ -1771,7 +1764,6 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         updateManager.dismiss()
-        stopIntroMusic()
         presenceRunnable?.let { handler.removeCallbacks(it) }
         retryRunnable?.let { handler.removeCallbacks(it) }
         osdHideRunnable?.let { handler.removeCallbacks(it) }

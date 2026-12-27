@@ -410,7 +410,7 @@
             android:layout_marginStart="64dp"
             android:gravity="center_vertical"
             android:orientation="vertical"
-            android:background="#EB0E0E2A"
+            android:background="#D90E0E2A"
             android:visibility="gone">
 
             <!-- Aviso de diagnóstico: cuántos canales/países se han
@@ -430,9 +430,10 @@
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/categoriesList"
                 android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"
-                android:paddingTop="8dp"
+                android:layout_height="wrap_content"
+                android:paddingTop="80dp"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
                 android:clipToPadding="false" />
         </LinearLayout>
 
@@ -443,8 +444,11 @@
             android:layout_height="match_parent"
             android:layout_marginStart="294dp"
             android:background="#990E0E2A"
-            android:padding="12dp"
-            android:clipToPadding="false"
+            android:paddingStart="14dp"
+            android:paddingTop="150dp"
+            android:paddingEnd="170dp"
+            android:paddingBottom="70dp"
+            android:clipToPadding="true"
             android:visibility="gone" />
 
         <!-- ============ ZONA DE PELÍCULAS ============
