@@ -1,7 +1,5 @@
 package tv.boughazi.app
 
-import android.animation.ObjectAnimator
-import android.animation.ValueAnimator
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
@@ -9,7 +7,6 @@ import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
-import android.view.animation.LinearInterpolator
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.TextView
@@ -129,9 +126,9 @@ class MainActivity : AppCompatActivity() {
     // true cuando el canal actual se eligió desde "★ Favoritos": entonces CH+,
     // CH− y los números se mueven solo entre los favoritos.
     private var favoritesMode = false
-    private lateinit var loadingBall: View
+    private lateinit var introView: IntroView
+    private var introPlayer: android.media.MediaPlayer? = null
     private var overlayShownAt = 0L
-    private var ballSpinner: ObjectAnimator? = null
     private lateinit var debugInfoText: TextView
     private lateinit var pairingSection: View
     private lateinit var pairingCodeText: TextView
@@ -172,7 +169,7 @@ class MainActivity : AppCompatActivity() {
         loadingText = findViewById(R.id.loadingText)
         loadingOverlay = findViewById(R.id.loadingOverlay)
         favorites = FavoritesStore(this)
-        loadingBall = findViewById(R.id.loadingBall)
+        introView = findViewById(R.id.introView)
         debugInfoText = findViewById(R.id.debugInfoText)
         pairingSection = findViewById(R.id.pairingSection)
         pairingCodeText = findViewById(R.id.pairingCodeText)
@@ -583,6 +580,8 @@ class MainActivity : AppCompatActivity() {
 
         exoPlayer = ExoPlayer.Builder(this).build().also { player ->
             playerView.player = player
+            // El canal va en silencio mientras suena la música de entrada.
+            player.volume = 0f
             player.addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
                     onPlaybackFailed()
@@ -844,53 +843,46 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Pelota BH girando mientras se cargan los canales. */
+    /** Entrada animada con música mientras se cargan los canales. */
     private fun showLoadingOverlay() {
-        ballSpinner?.cancel()
         loadingOverlay.animate().cancel()
         loadingOverlay.alpha = 1f
         loadingOverlay.visibility = View.VISIBLE
-        loadingBall.rotation = 0f
+        findViewById<View>(R.id.adContainer).visibility = View.GONE
         overlayShownAt = android.os.SystemClock.elapsedRealtime()
-        runLettersIn()
-        ballSpinner = ObjectAnimator.ofFloat(loadingBall, View.ROTATION, 0f, 360f).apply {
-            duration = 1600L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = LinearInterpolator()
-            start()
-        }
+        introView.start()
+        playIntroMusic()
         // Red de seguridad: si algo se queda colgado, a los 20 s se quita sola.
         loadingOverlay.postDelayed({ hideLoadingOverlay() }, 20000L)
     }
 
-    /** "BH" llega corriendo desde la izquierda, debajo de la pelota, y se agranda. */
-    private fun runLettersIn() {
-        val letters = findViewById<View>(R.id.loadingLetters)
-        letters.animate().cancel()
-        letters.translationX = -resources.displayMetrics.widthPixels.toFloat()
-        letters.scaleX = 0.6f
-        letters.scaleY = 0.6f
-        letters.visibility = View.VISIBLE
-        letters.animate()
-            .translationX(0f).scaleX(1.3f).scaleY(1.3f)
-            .setStartDelay(300L).setDuration(1100L)
-            .setInterpolator(android.view.animation.OvershootInterpolator(1.4f))
-            .start()
+    private fun playIntroMusic() {
+        stopIntroMusic()
+        introPlayer = try {
+            android.media.MediaPlayer.create(this, R.raw.intro_bh)?.apply { start() }
+        } catch (e: Exception) {
+            null // si la tele no puede reproducirla, la entrada sigue sin música
+        }
     }
 
-    /** Al abrirse los canales, la pelota desaparece con un fundido suave. */
+    private fun stopIntroMusic() {
+        introPlayer?.release()
+        introPlayer = null
+    }
+
+    /** Termina la entrada (cuando acaba la música) y devuelve el sonido al canal. */
     private fun hideLoadingOverlay() {
         if (loadingOverlay.visibility != View.VISIBLE) return
-        // Se deja un mínimo en pantalla para que se vea entrar "BH".
-        val pending = 3000L - (android.os.SystemClock.elapsedRealtime() - overlayShownAt)
+        val pending = IntroView.DURATION_MS - (android.os.SystemClock.elapsedRealtime() - overlayShownAt)
         if (pending > 0) {
             loadingOverlay.postDelayed({ hideLoadingOverlay() }, pending)
             return
         }
         loadingOverlay.animate().alpha(0f).setDuration(400L).withEndAction {
             loadingOverlay.visibility = View.GONE
-            ballSpinner?.cancel()
-            ballSpinner = null
+            findViewById<View>(R.id.adContainer).visibility = View.VISIBLE
+            stopIntroMusic()
+            exoPlayer?.volume = 1f
         }.start()
     }
 
@@ -1484,6 +1476,7 @@ class MainActivity : AppCompatActivity() {
     // marcha y el panel contaba como conectadas teles que no la usaban.
     override fun onStop() {
         super.onStop()
+        stopIntroMusic()
         exoPlayer?.stop()
         retryRunnable?.let { handler.removeCallbacks(it) }
         presenceRunnable?.let { handler.removeCallbacks(it) }
@@ -1511,7 +1504,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         updateManager.dismiss()
-        ballSpinner?.cancel()
+        stopIntroMusic()
         presenceRunnable?.let { handler.removeCallbacks(it) }
         retryRunnable?.let { handler.removeCallbacks(it) }
         osdHideRunnable?.let { handler.removeCallbacks(it) }

@@ -680,36 +680,10 @@
             android:background="#000000"
             android:visibility="gone">
 
-            <ImageView
+            <tv.boughazi.app.IntroView
+                android:id="@+id/introView"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:contentDescription="@null"
-                android:scaleType="centerCrop"
-                android:src="@drawable/campo_futbol" />
-
-            <ImageView
-                android:id="@+id/loadingBall"
-                android:layout_width="160dp"
-                android:layout_height="160dp"
-                android:layout_gravity="center"
-                android:contentDescription="BH"
-                android:src="@drawable/app_logo" />
-
-            <TextView
-                android:id="@+id/loadingLetters"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:translationY="135dp"
-                android:text="BH"
-                android:textColor="#FFFFFF"
-                android:textSize="64sp"
-                android:textStyle="bold|italic"
-                android:shadowColor="#E50914"
-                android:shadowDx="4"
-                android:shadowDy="4"
-                android:shadowRadius="12"
-                android:visibility="invisible" />
+                android:layout_height="match_parent" />
         </FrameLayout>
 
         <!-- Franja de publicidad, siempre visible abajo del todo -->
