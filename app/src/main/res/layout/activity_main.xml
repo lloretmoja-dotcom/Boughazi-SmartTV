@@ -402,6 +402,13 @@
             app:use_controller="false"
             app:resize_mode="fill" />
 
+        <View
+            android:id="@+id/browserShade"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/browser_shade"
+            android:visibility="gone" />
+
         <!-- Categorías (izquierda) -->
         <LinearLayout
             android:id="@+id/categoriesColumn"
@@ -410,7 +417,6 @@
             android:layout_marginStart="64dp"
             android:gravity="center_vertical"
             android:orientation="vertical"
-            android:background="#D90E0E2A"
             android:visibility="gone">
 
             <!-- Aviso de diagnóstico: cuántos canales/países se han
@@ -443,10 +449,9 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:layout_marginStart="294dp"
-            android:background="#990E0E2A"
             android:paddingStart="14dp"
             android:paddingTop="150dp"
-            android:paddingEnd="170dp"
+            android:paddingEnd="20dp"
             android:paddingBottom="70dp"
             android:clipToPadding="true"
             android:visibility="gone" />
@@ -483,6 +488,75 @@
                 android:textColor="@color/muted_gray"
                 android:textSize="18sp" />
         </FrameLayout>
+
+        <!-- Barra de arriba y reloj, como en la referencia -->
+        <LinearLayout
+            android:id="@+id/topPill"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="14dp"
+            android:padding="4dp"
+            android:orientation="horizontal"
+            android:background="#B3151638"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/pillSearch"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:gravity="center"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:background="@drawable/pill_item"
+                android:text="🔍"
+                android:textColor="@color/row_text"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:focusable="true"
+                android:clickable="true" />
+            <TextView
+                android:id="@+id/pillLive"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:gravity="center"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:background="@drawable/pill_item"
+                android:text="En vivo"
+                android:textColor="@color/row_text"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:focusable="true"
+                android:clickable="true" />
+            <TextView
+                android:id="@+id/pillChannels"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:gravity="center"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:background="@drawable/pill_item"
+                android:text="Canales"
+                android:textColor="@color/row_text"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:focusable="true"
+                android:clickable="true" />
+        </LinearLayout>
+
+        <TextClock
+            android:id="@+id/topClock"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|end"
+            android:layout_marginTop="24dp"
+            android:layout_marginEnd="28dp"
+            android:format24Hour="HH:mm"
+            android:format12Hour="HH:mm"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
+            android:visibility="gone" />
 
         <!-- Pantallas de sección: Inicio, En vivo, Películas y Series -->
         <FrameLayout

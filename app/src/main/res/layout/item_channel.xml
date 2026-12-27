@@ -25,27 +25,57 @@
         android:paddingStart="14dp"
         android:paddingEnd="14dp"
         android:gravity="center_vertical"
-        android:orientation="vertical"
+        android:orientation="horizontal"
         android:background="@drawable/name_card"
         android:duplicateParentState="true">
 
-        <TextView
-            android:id="@+id/channel_name"
-            android:layout_width="match_parent"
+        <LinearLayout
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:textColor="#FFFFFF"
-            android:textSize="15sp"
-            android:textStyle="bold"
-            android:maxLines="1"
-            android:ellipsize="end" />
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/channel_name"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:maxLines="1"
+                android:ellipsize="end" />
+
+            <TextView
+                android:id="@+id/channel_country"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#B9BFE6"
+                android:textSize="12sp"
+                android:maxLines="1"
+                android:ellipsize="end" />
+        </LinearLayout>
 
         <TextView
-            android:id="@+id/channel_country"
-            android:layout_width="match_parent"
+            android:id="@+id/channel_watching"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="#B9BFE6"
-            android:textSize="12sp"
-            android:maxLines="1"
-            android:ellipsize="end" />
+            android:layout_marginStart="8dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:background="#6C7BFF"
+            android:text="VIENDO"
+            android:textColor="#FFFFFF"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/channel_star"
+        android:layout_width="36dp"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:textSize="18sp" />
 </LinearLayout>

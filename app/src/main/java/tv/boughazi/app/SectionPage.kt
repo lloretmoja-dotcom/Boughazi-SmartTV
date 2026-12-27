@@ -40,7 +40,9 @@ class SectionPage(private val context: Context, private val container: FrameLayo
         body: String,
         button: String,
         onButton: () -> Unit,
-        rows: List<Row>
+        rows: List<Row>,
+        overVideo: Boolean = false,
+        second: Pair<String, () -> Unit>? = null
     ) {
         container.removeAllViews()
         firstFocus = null
@@ -50,7 +52,7 @@ class SectionPage(private val context: Context, private val container: FrameLayo
             // Abajo queda sitio para la franja de publicidad.
             setPadding(0, dp(16), 0, dp(90))
         }
-        column.addView(hero(label, title, body, button, onButton))
+        column.addView(hero(label, title, body, button, onButton, overVideo, second))
         rows.filter { it.cards.isNotEmpty() }.forEach { row ->
             column.addView(text(row.title, 18f, 0xFFFFFFFF.toInt(), true).apply {
                 setPadding(dp(24), dp(16), dp(24), dp(6))
@@ -76,12 +78,15 @@ class SectionPage(private val context: Context, private val container: FrameLayo
         title: String,
         body: String,
         button: String,
-        onButton: () -> Unit
+        onButton: () -> Unit,
+        overVideo: Boolean,
+        second: Pair<String, () -> Unit>?
     ): View {
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(20), dp(24), dp(20))
-            background = GradientDrawable(
+            // Sobre el vídeo no lleva fondo, para que se vea el canal.
+            if (!overVideo) background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(0xFF1D2F6B.toInt(), 0xFF101030.toInt(), 0xFF3A1024.toInt())
             ).apply { cornerRadius = dp(16).toFloat() }
@@ -93,18 +98,26 @@ class SectionPage(private val context: Context, private val container: FrameLayo
         box.addView(text(title, 28f, 0xFFFFFFFF.toInt(), true))
         box.addView(text(body, 14f, 0xFFC9CCE0.toInt(), false))
 
-        val action = text(button, 15f, 0xFFFFFFFF.toInt(), true).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(22), dp(10), dp(22), dp(10))
-            isFocusable = true
-            isClickable = true
-            setOnClickListener { onButton() }
+        val buttons = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        fun add(value: String, color: Int, click: () -> Unit): View {
+            val view = text(value, 15f, 0xFFFFFFFF.toInt(), true).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(22), dp(10), dp(22), dp(10))
+                isFocusable = true
+                isClickable = true
+                setOnClickListener { click() }
+            }
+            paint(view, color, 24)
+            buttons.addView(view, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(12) })
+            return view
         }
-        paint(action, 0xFF1FA8E0.toInt(), 24)
-        box.addView(action, LinearLayout.LayoutParams(
+        firstFocus = add(button, 0xFF1FA8E0.toInt(), onButton)
+        second?.let { add(it.first, 0x55FFFFFF, it.second) }
+        box.addView(buttons, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(12) })
-        firstFocus = action
         return box
     }
 

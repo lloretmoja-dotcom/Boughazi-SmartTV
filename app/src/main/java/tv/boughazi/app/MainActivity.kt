@@ -895,6 +895,11 @@ class MainActivity : AppCompatActivity() {
             if (countryPromptPending) {
                 countryPromptPending = false
                 chooseCountry()
+            } else if (allChannels.isNotEmpty() && !isMoviesOpen() &&
+                categoriesColumn.visibility != View.VISIBLE
+            ) {
+                // Como en la referencia: la aplicación se abre en Inicio.
+                showHome()
             }
         }.start()
     }
@@ -988,18 +993,33 @@ class MainActivity : AppCompatActivity() {
                 else -> onCategorySelected(picked)
             }
         }
+        highlightCategory()
+    }
+
+    /** Deja resaltado en la columna el grupo que se está viendo. */
+    private fun highlightCategory() {
+        val adapter = categoriesList.adapter as? RowAdapter ?: return
+        val index = displayCategories().indexOf(currentlyViewedCategory)
+        adapter.selectedPosition = index
+        for (i in 0 until categoriesList.childCount) {
+            val row = categoriesList.getChildAt(i)
+            row.isSelected = categoriesList.getChildAdapterPosition(row) == index
+        }
     }
 
     private fun rowTitle(idx: Int, channel: Channel): String =
-        "${idx + 1}  ${if (favorites.isFavorite(channel.id)) "★ " else ""}${channel.name}"
+        "${idx + 1}  ${channel.name}"
 
     private fun onCategorySelected(category: String) {
         currentlyViewedCategory = category
+        highlightCategory()
         val channelsInCategory = channelsFor(category)
         channelsList.adapter = ChannelAdapter(
             lifecycleScope,
             channelsInCategory,
             title = { idx, channel -> rowTitle(idx, channel) },
+            isWatching = { channel -> allChannels.getOrNull(currentIndex)?.id == channel.id },
+            isFavorite = { channel -> favorites.isFavorite(channel.id) },
             onLongSelect = { position ->
                 // OK mantenido sobre un canal: lo añade o lo quita de favoritos.
                 val chosen = channelsInCategory[position]
@@ -1180,6 +1200,12 @@ class MainActivity : AppCompatActivity() {
         navCanales.setOnClickListener { showChannelBrowser() }
         navBuscar.setOnClickListener { openSearch() }
         navAjustes.setOnClickListener { openSettings() }
+        findViewById<View>(R.id.pillSearch).setOnClickListener { openSearch() }
+        findViewById<View>(R.id.pillLive).setOnClickListener { showLive() }
+        findViewById<View>(R.id.pillChannels).apply {
+            isSelected = true
+            setOnClickListener { showChannelBrowser() }
+        }
         menuItems().forEach { item -> item.setOnFocusChangeListener { _, _ -> topNavBar.post { updateMenuWidth() } } }
         updateMenuWidth()
         updateTopNav()
@@ -1198,6 +1224,10 @@ class MainActivity : AppCompatActivity() {
             channelsList.visibility == View.VISIBLE
         val moviesOpen = isMoviesOpen()
         topNavBar.visibility = if (browserOpen || moviesOpen) View.VISIBLE else View.GONE
+        val overChannels = if (browserOpen && !moviesOpen) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.browserShade).visibility = overChannels
+        findViewById<View>(R.id.topPill).visibility = overChannels
+        findViewById<View>(R.id.topClock).visibility = overChannels
         val color = ContextCompat.getColor(this, R.color.white)
         menuItems().forEach { item ->
             val selected = (moviesOpen && item == openSection) ||
@@ -1269,7 +1299,10 @@ class MainActivity : AppCompatActivity() {
 
     // ===================== PANTALLAS DE SECCIÓN =====================
 
-    /** Deja la tele en pausa y prepara una pantalla de sección. */
+    /** En Inicio el canal sigue viéndose detrás; en las demás secciones se pausa. */
+    private fun isVideoPaused(): Boolean = isMoviesOpen() && openSection != navInicio
+
+    /** Prepara una pantalla de sección. */
     private fun openPage(nav: TextView) {
         categoriesColumn.visibility = View.GONE
         channelsList.visibility = View.GONE
@@ -1277,7 +1310,12 @@ class MainActivity : AppCompatActivity() {
         moviesSection.visibility = View.GONE
         openSection = nav
         sectionPageView.visibility = View.VISIBLE
-        exoPlayer?.playWhenReady = false
+        if (nav == navInicio) {
+            sectionPageView.setBackgroundResource(R.drawable.home_shade)
+        } else {
+            sectionPageView.setBackgroundColor(0xFF0B0B1C.toInt())
+        }
+        exoPlayer?.playWhenReady = nav == navInicio
         updateTopNav()
         nav.requestFocus()
     }
@@ -1315,18 +1353,21 @@ class MainActivity : AppCompatActivity() {
         val country = savedCountry().orEmpty()
         val countryChannels = allChannels.filter { country.isEmpty() || it.category == country }
         sectionPage.show(
-            "BIENVENIDOS A BH",
-            "El canal de todos los canales",
-            "Tus canales, películas y series en un solo sitio.",
-            "▶  Ver la tele",
+            "● EN DIRECTO",
+            allChannels.getOrNull(currentIndex)?.name ?: "BH",
+            allChannels.getOrNull(currentIndex)?.category ?: "El canal de todos los canales",
+            "▶  Ver",
             { goHome() },
             listOf(
                 channelRow("★ Favoritos", allChannels.filter { it.id in favIds }),
                 channelRow(if (country.isEmpty()) "Canales" else "Canales de $country", countryChannels),
                 soonRow("Películas", listOf("Estrenos", "Acción", "Comedia", "Infantil", "Árabes")),
                 soonRow("Series", listOf("Novedades", "Drama", "Comedia", "Infantil", "Árabes"))
-            )
+            ),
+            overVideo = true,
+            second = "Todos los canales" to { showChannelBrowser() }
         )
+        sectionPageView.post { sectionPage.requestFocus() }
     }
 
     private fun showLive() {
@@ -1441,7 +1482,7 @@ class MainActivity : AppCompatActivity() {
         exoPlayer?.apply {
             setMediaItem(MediaItem.fromUri(channel.streamUrl))
             prepare()
-            playWhenReady = !isMoviesOpen()
+            playWhenReady = !isVideoPaused()
         }
         handler.removeCallbacks(stallWatchdog)
         handler.postDelayed(stallWatchdog, STALL_TIMEOUT_MS)
@@ -1748,7 +1789,7 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         if (currentIndex in allChannels.indices) {
             playChannel(currentIndex)
-            if (isMoviesOpen()) exoPlayer?.playWhenReady = false
+            if (isVideoPaused()) exoPlayer?.playWhenReady = false
             startPresenceHeartbeat()
             startChannelAutoRefresh()
         }

@@ -23,6 +23,9 @@ class RowAdapter(
     private val onSelect: (Int) -> Unit
 ) : RecyclerView.Adapter<RowAdapter.RowViewHolder>() {
 
+    /** Fila del grupo que se está viendo (queda resaltada). */
+    var selectedPosition = -1
+
     class RowViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val flag: TextView = view.findViewById(R.id.row_flag)
         val title: TextView = view.findViewById(R.id.row_title)
@@ -36,6 +39,7 @@ class RowAdapter(
 
     override fun onBindViewHolder(holder: RowViewHolder, position: Int) {
         val item = items[position]
+        holder.itemView.isSelected = position == selectedPosition
         holder.flag.text = item.flag
         holder.flag.visibility = if (item.flag.isEmpty()) View.GONE else View.VISIBLE
         holder.title.text = item.title
