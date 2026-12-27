@@ -61,6 +61,15 @@ class MainActivity : AppCompatActivity() {
     // en negro sin explicación.
     private var playbackRetries = 0
     private var retryRunnable: Runnable? = null
+    /** Vigila que la emisión no se quede parada cargando sin dar error. */
+    private val stallWatchdog = Runnable {
+        val player = exoPlayer
+        if (player != null && player.playWhenReady && player.playbackState == Player.STATE_BUFFERING) {
+            onPlaybackFailed()
+        }
+    }
+    private var countryPromptPending = false
+    private val countryPrefs by lazy { getSharedPreferences("boughazi_tv_country", MODE_PRIVATE) }
 
     // Para salir de la app hay que pulsar "atrás" dos veces seguidas:
     // así un toque sin querer al cambiar de canal no la cierra.
@@ -98,6 +107,7 @@ class MainActivity : AppCompatActivity() {
         private const val PRESENCE_INTERVAL_MS = 20_000L
         private const val MAX_PLAYBACK_RETRIES = 3
         private const val PLAYBACK_RETRY_DELAY_MS = 3000L
+        private const val STALL_TIMEOUT_MS = 12_000L
         private const val EXIT_CONFIRM_WINDOW_MS = 2000L
     }
 
@@ -145,6 +155,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navInicio: TextView
     private lateinit var navPeliculas: TextView
     private lateinit var navCanales: TextView
+    private lateinit var navVivo: TextView
+    private lateinit var navSeries: TextView
+    private lateinit var sectionPageView: android.widget.FrameLayout
+    private lateinit var sectionPage: SectionPage
+    private var openSection: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -183,6 +198,10 @@ class MainActivity : AppCompatActivity() {
         navInicio = findViewById(R.id.navInicio)
         navPeliculas = findViewById(R.id.navPeliculas)
         navCanales = findViewById(R.id.navCanales)
+        navVivo = findViewById(R.id.navVivo)
+        navSeries = findViewById(R.id.navSeries)
+        sectionPageView = findViewById(R.id.sectionPage)
+        sectionPage = SectionPage(this, sectionPageView)
         navBuscar = findViewById(R.id.navBuscar)
         navAjustes = findViewById(R.id.navAjustes)
 
@@ -588,7 +607,13 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
-                    if (playbackState == Player.STATE_READY) playbackRetries = 0
+                    handler.removeCallbacks(stallWatchdog)
+                    when (playbackState) {
+                        Player.STATE_READY -> playbackRetries = 0
+                        Player.STATE_BUFFERING -> handler.postDelayed(stallWatchdog, STALL_TIMEOUT_MS)
+                        // Un directo no "termina": si pasa, es un corte.
+                        Player.STATE_ENDED -> onPlaybackFailed()
+                    }
                 }
             })
         }
@@ -883,6 +908,10 @@ class MainActivity : AppCompatActivity() {
             findViewById<View>(R.id.adContainer).visibility = View.VISIBLE
             stopIntroMusic()
             exoPlayer?.volume = 1f
+            if (countryPromptPending) {
+                countryPromptPending = false
+                chooseCountry()
+            }
         }.start()
     }
 
@@ -904,7 +933,9 @@ class MainActivity : AppCompatActivity() {
 
                 updateDebugInfo(allChannels.size, categories.size, result.totalReportedByServer)
 
-                playChannel(0)
+                val country = savedCountry()
+                playChannel(allChannels.indexOfFirst { it.category == country }.coerceAtLeast(0))
+                countryPromptPending = !countryPrefs.contains("country") && categories.size > 1
                 startPresenceHeartbeat()
                 hideLoadingOverlay()
             }
@@ -937,7 +968,9 @@ class MainActivity : AppCompatActivity() {
     private fun displayCategories(): List<String> {
         val favIds = favorites.ids()
         val hasFavs = favIds.isNotEmpty() && allChannels.any { it.id in favIds }
-        val all = categories + allCategory
+        // El país elegido sale el primero.
+        val country = savedCountry()
+        val all = categories.sortedByDescending { it == country } + allCategory
         return if (hasFavs) listOf(favCategory) + all else all
     }
 
@@ -1006,6 +1039,124 @@ class MainActivity : AppCompatActivity() {
         channelsList.requestFocus()
     }
 
+    private fun savedCountry(): String? = countryPrefs.getString("country", null)
+
+    /** Elegir país en cuadrícula: la primera vez y desde Ajustes. */
+    private fun chooseCountry() {
+        if (isFinishing || categories.isEmpty()) return
+        val countries = listOf("") + categories.sorted()
+        val selected = countries.indexOf(savedCountry() ?: "").coerceAtLeast(0)
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val screenDp = resources.displayMetrics.widthPixels / density
+        val columns = (screenDp / 220f).toInt().coerceIn(2, 4)
+
+        fun box(color: Int, radius: Int, stroke: Int = 0) =
+            android.graphics.drawable.GradientDrawable().apply {
+                setColor(color)
+                cornerRadius = dp(radius).toFloat()
+                if (stroke != 0) setStroke(dp(3), stroke)
+            }
+
+        val dialog = android.app.Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+
+        val panel = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            background = box(0xF2182A55.toInt(), 18)
+        }
+        panel.addView(TextView(this).apply {
+            text = "Elige el país de los canales"
+            setTextColor(0xFFFFFFFF.toInt())
+            textSize = 20f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(dp(6), 0, 0, dp(12))
+        })
+
+        val grid = RecyclerView(this)
+        grid.layoutManager = GridLayoutManager(this, columns)
+        grid.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            override fun getItemCount() = countries.size
+
+            override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+                val card = TextView(parent.context).apply {
+                    layoutParams = RecyclerView.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT, dp(58)
+                    ).apply { setMargins(dp(5), dp(5), dp(5), dp(5)) }
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), 0, dp(10), 0)
+                    setTextColor(0xFFFFFFFF.toInt())
+                    textSize = 14f
+                    maxLines = 2
+                    isFocusable = true
+                    isClickable = true
+                }
+                return object : RecyclerView.ViewHolder(card) {}
+            }
+
+            override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+                val card = holder.itemView as TextView
+                val country = countries[position]
+                val flag = if (country.isEmpty()) "📺" else CountryFlags.flagFor(country)
+                val name = if (country.isEmpty()) "Todos los países" else country
+                val count = if (country.isEmpty()) allChannels.size else channelsFor(country).size
+                val mark = if (position == selected) "  ✓" else ""
+                card.text = "$flag  $name$mark\n$count canales"
+                val normal = if (position == selected) 0xFF1FA8E0.toInt() else 0x33FFFFFF
+                card.background = box(normal, 10)
+                card.setOnFocusChangeListener { view, focused ->
+                    view.background = box(normal, 10, if (focused) 0xFFFFFFFF.toInt() else 0)
+                }
+                card.setOnClickListener {
+                    dialog.dismiss()
+                    applyCountry(country)
+                }
+            }
+        }
+        panel.addView(
+            grid,
+            android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        )
+
+        dialog.setContentView(panel)
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0))
+        dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.90f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.86f).toInt()
+        )
+        // El foco empieza en el país que ya está elegido.
+        grid.scrollToPosition(selected)
+        grid.post { grid.findViewHolderForAdapterPosition(selected)?.itemView?.requestFocus() }
+    }
+
+    private fun applyCountry(chosen: String) {
+        countryPrefs.edit().putString("country", chosen).apply()
+        refreshCategoryList()
+        val index = allChannels.indexOfFirst { it.category == chosen }
+        if (index >= 0) {
+            favoritesMode = false
+            playChannel(index)
+            showChannelBrowser()
+            onCategorySelected(chosen)
+        }
+    }
+
+    private fun openSettings() {
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Ajustes")
+            .setItems(arrayOf("Elegir mi país", "Vincular por código")) { _, which ->
+                if (which == 0) {
+                    chooseCountry()
+                } else {
+                    hideMovies()
+                    openPairingScreen()
+                }
+            }
+            .show()
+    }
+
     private fun openSearch() {
         val input = EditText(this)
         input.hint = "Nombre del canal"
@@ -1030,20 +1181,20 @@ class MainActivity : AppCompatActivity() {
     // ===================== BARRA SUPERIOR + PELÍCULAS =====================
 
     private fun setupTopNav() {
-        navInicio.setOnClickListener { goHome() }
+        navInicio.setOnClickListener { showHome() }
+        navVivo.setOnClickListener { showLive() }
+        navSeries.setOnClickListener { showSeries() }
         navPeliculas.setOnClickListener { showMovies() }
         navCanales.setOnClickListener { showChannelBrowser() }
         navBuscar.setOnClickListener { openSearch() }
-        navAjustes.setOnClickListener {
-            hideMovies()
-            openPairingScreen()
-        }
+        navAjustes.setOnClickListener { openSettings() }
         menuItems().forEach { item -> item.setOnFocusChangeListener { _, _ -> topNavBar.post { updateMenuWidth() } } }
         updateMenuWidth()
         updateTopNav()
     }
 
-    private fun isMoviesOpen(): Boolean = moviesSection.visibility == View.VISIBLE
+    private fun isMoviesOpen(): Boolean =
+        moviesSection.visibility == View.VISIBLE || sectionPageView.visibility == View.VISIBLE
 
     /**
      * La barra de tres iconos se ve arriba cuando hay un menú abierto
@@ -1057,7 +1208,7 @@ class MainActivity : AppCompatActivity() {
         topNavBar.visibility = if (browserOpen || moviesOpen) View.VISIBLE else View.GONE
         val color = ContextCompat.getColor(this, R.color.white)
         menuItems().forEach { item ->
-            val selected = (item == navPeliculas && moviesOpen) ||
+            val selected = (moviesOpen && item == openSection) ||
                 (item == navCanales && browserOpen && !moviesOpen)
             item.isSelected = selected
             item.setTypeface(null, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
@@ -1067,7 +1218,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun menuItems(): List<TextView> =
-        listOf(navBuscar, navInicio, navCanales, navPeliculas, navAjustes)
+        listOf(navBuscar, navInicio, navVivo, navCanales, navPeliculas, navSeries, navAjustes)
 
     /** El menú se ensancha y enseña los nombres solo mientras el mando está en él. */
     private fun updateMenuWidth() {
@@ -1083,7 +1234,11 @@ class MainActivity : AppCompatActivity() {
             item.layoutParams = item.layoutParams.apply {
                 width = if (expanded) android.view.ViewGroup.LayoutParams.WRAP_CONTENT else (48 * density).toInt()
             }
-            item.nextFocusRightId = if (isMoviesOpen()) R.id.moviesList else R.id.categoriesList
+            item.nextFocusRightId = when {
+                sectionPageView.visibility == View.VISIBLE -> R.id.sectionPage
+                moviesSection.visibility == View.VISIBLE -> R.id.moviesList
+                else -> R.id.categoriesList
+            }
         }
         findViewById<View>(R.id.menuTitle).visibility = if (expanded) View.VISIBLE else View.GONE
     }
@@ -1105,47 +1260,135 @@ class MainActivity : AppCompatActivity() {
         moviesList.adapter = movieAdapter
     }
 
-    /** Pide las películas a Supabase y las enseña. */
+    /** Pide las películas a Supabase; si hay, enseña los carteles. */
     private fun loadMovies() {
-        moviesStatus.visibility = View.VISIBLE
-        moviesStatus.text = if (moviesLoadedOnce) "" else "Cargando películas…"
         lifecycleScope.launch {
             val movies = MovieRepository.fetchAll()
-            if (!isMoviesOpen()) return@launch
-            when {
-                movies == null -> {
-                    moviesStatus.text = "No se pudieron cargar las películas.\nComprueba la conexión."
-                }
-                movies.isEmpty() -> {
-                    movieAdapter.submit(emptyList())
-                    moviesStatus.text = "Todavía no hay películas.\nPróximamente."
-                }
-                else -> {
-                    moviesLoadedOnce = true
-                    movieAdapter.submit(movies)
-                    moviesStatus.visibility = View.GONE
-                    // Si el foco sigue en la barra de arriba, se queda ahí;
-                    // la persona baja con el mando hasta los carteles.
-                }
-            }
+            if (!isMoviesOpen() || openSection != navPeliculas) return@launch
+            if (movies.isNullOrEmpty()) return@launch
+            movieAdapter.submit(movies)
+            moviesStatus.visibility = View.GONE
+            sectionPageView.visibility = View.GONE
+            moviesSection.visibility = View.VISIBLE
+            updateTopNav()
+            navPeliculas.requestFocus()
         }
     }
 
-    /** Abre la zona de películas. El vídeo de la tele se pausa. */
-    private fun showMovies() {
+    // ===================== PANTALLAS DE SECCIÓN =====================
+
+    /** Deja la tele en pausa y prepara una pantalla de sección. */
+    private fun openPage(nav: TextView) {
         categoriesColumn.visibility = View.GONE
         channelsList.visibility = View.GONE
         currentlyViewedCategory = null
-        moviesSection.visibility = View.VISIBLE
+        moviesSection.visibility = View.GONE
+        openSection = nav
+        sectionPageView.visibility = View.VISIBLE
         exoPlayer?.playWhenReady = false
         updateTopNav()
-        navPeliculas.requestFocus()
+        nav.requestFocus()
+    }
+
+    private fun comingSoon() {
+        Toast.makeText(this, "Próximamente", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Fila de huecos para lo que todavía no tiene contenido. */
+    private fun soonRow(title: String, names: List<String>) = SectionPage.Row(
+        title,
+        names.map { SectionPage.Card(it, "Próximamente") { comingSoon() } }
+    )
+
+    private fun channelRow(title: String, channels: List<Channel>) = SectionPage.Row(
+        title,
+        channels.take(15).map { channel ->
+            SectionPage.Card(
+                channel.name,
+                loadImage = { image -> ImageLoader.load(lifecycleScope, channel.logoUrl, image) }
+            ) {
+                val index = allChannels.indexOfFirst { it.id == channel.id }
+                if (index >= 0) {
+                    favoritesMode = false
+                    goHome()
+                    playChannel(index)
+                }
+            }
+        }
+    )
+
+    private fun showHome() {
+        openPage(navInicio)
+        val favIds = favorites.ids()
+        val country = savedCountry().orEmpty()
+        val countryChannels = allChannels.filter { country.isEmpty() || it.category == country }
+        sectionPage.show(
+            "BIENVENIDOS A BH",
+            "El canal de todos los canales",
+            "Tus canales, películas y series en un solo sitio.",
+            "▶  Ver la tele",
+            { goHome() },
+            listOf(
+                channelRow("★ Favoritos", allChannels.filter { it.id in favIds }),
+                channelRow(if (country.isEmpty()) "Canales" else "Canales de $country", countryChannels),
+                soonRow("Películas", listOf("Estrenos", "Acción", "Comedia", "Infantil", "Árabes")),
+                soonRow("Series", listOf("Novedades", "Drama", "Comedia", "Infantil", "Árabes"))
+            )
+        )
+    }
+
+    private fun showLive() {
+        openPage(navVivo)
+        sectionPage.show(
+            "EN VIVO",
+            "Partidos y eventos",
+            "Aquí saldrán los partidos y eventos en directo. Próximamente.",
+            "Ver canales",
+            { showChannelBrowser() },
+            listOf(
+                soonRow("Ahora", listOf("Partido 1", "Partido 2", "Partido 3", "Partido 4")),
+                soonRow("Hoy", listOf("Fútbol", "Baloncesto", "Tenis", "Motor"))
+            )
+        )
+    }
+
+    /** Abre Películas. El vídeo de la tele se pausa. */
+    private fun showMovies() {
+        openPage(navPeliculas)
+        sectionPage.show(
+            "PELÍCULAS",
+            "Próximamente",
+            "Aquí estarán las películas.",
+            "Ver canales",
+            { showChannelBrowser() },
+            listOf(
+                soonRow("Estrenos", listOf("Película 1", "Película 2", "Película 3", "Película 4", "Película 5")),
+                soonRow("Por género", listOf("Acción", "Comedia", "Drama", "Infantil", "Árabes"))
+            )
+        )
         loadMovies()
+    }
+
+    private fun showSeries() {
+        openPage(navSeries)
+        sectionPage.show(
+            "SERIES",
+            "Próximamente",
+            "Aquí estarán las series, con sus temporadas y capítulos.",
+            "Ver canales",
+            { showChannelBrowser() },
+            listOf(
+                soonRow("Novedades", listOf("Serie 1", "Serie 2", "Serie 3", "Serie 4", "Serie 5")),
+                soonRow("Por género", listOf("Acción", "Comedia", "Drama", "Infantil", "Árabes"))
+            )
+        )
     }
 
     private fun hideMovies() {
         if (!isMoviesOpen()) return
         moviesSection.visibility = View.GONE
+        sectionPageView.visibility = View.GONE
+        openSection = null
         exoPlayer?.playWhenReady = true
         updateTopNav()
     }
@@ -1206,6 +1449,8 @@ class MainActivity : AppCompatActivity() {
             prepare()
             playWhenReady = !isMoviesOpen()
         }
+        handler.removeCallbacks(stallWatchdog)
+        handler.postDelayed(stallWatchdog, STALL_TIMEOUT_MS)
         showOsd(channel)
         updatePresenceChannel(channel.id)
     }
@@ -1220,6 +1465,11 @@ class MainActivity : AppCompatActivity() {
         if (failedIndex !in allChannels.indices) return
         if (playbackRetries < MAX_PLAYBACK_RETRIES) {
             playbackRetries++
+            Toast.makeText(
+                this,
+                "Reconectando… ($playbackRetries de $MAX_PLAYBACK_RETRIES)",
+                Toast.LENGTH_SHORT
+            ).show()
             val runnable = Runnable {
                 if (currentIndex == failedIndex) startPlayback(failedIndex)
             }
@@ -1319,7 +1569,23 @@ class MainActivity : AppCompatActivity() {
             return super.onKeyDown(keyCode, event)
         }
 
-        when (keyCode) {
+        // Cada mando manda códigos distintos para lo mismo: se unifican aquí.
+        // PÁGINA ARRIBA/ABAJO solo cambian de canal con la lista cerrada,
+        // para no quitarles su función dentro de la lista.
+        val watching = categoriesColumn.visibility != View.VISIBLE && channelsList.visibility != View.VISIBLE
+        val key = when {
+            keyCode in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 ->
+                KeyEvent.KEYCODE_0 + (keyCode - KeyEvent.KEYCODE_NUMPAD_0)
+            keyCode == KeyEvent.KEYCODE_MEDIA_NEXT -> KeyEvent.KEYCODE_CHANNEL_UP
+            keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS -> KeyEvent.KEYCODE_CHANNEL_DOWN
+            watching && keyCode == KeyEvent.KEYCODE_PAGE_UP -> KeyEvent.KEYCODE_CHANNEL_UP
+            watching && keyCode == KeyEvent.KEYCODE_PAGE_DOWN -> KeyEvent.KEYCODE_CHANNEL_DOWN
+            watching && (keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || keyCode == KeyEvent.KEYCODE_BUTTON_A) ->
+                KeyEvent.KEYCODE_DPAD_CENTER
+            else -> keyCode
+        }
+
+        when (key) {
             KeyEvent.KEYCODE_CHANNEL_UP -> { zapNext(); return true }
             KeyEvent.KEYCODE_CHANNEL_DOWN -> { zapPrevious(); return true }
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_GUIDE -> {
@@ -1343,7 +1609,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> {
-                val digit = keyCode - KeyEvent.KEYCODE_0
+                val digit = key - KeyEvent.KEYCODE_0
                 onDigitEntered(digit)
                 return true
             }
@@ -1476,6 +1742,7 @@ class MainActivity : AppCompatActivity() {
     // marcha y el panel contaba como conectadas teles que no la usaban.
     override fun onStop() {
         super.onStop()
+        handler.removeCallbacks(stallWatchdog)
         stopIntroMusic()
         exoPlayer?.stop()
         retryRunnable?.let { handler.removeCallbacks(it) }

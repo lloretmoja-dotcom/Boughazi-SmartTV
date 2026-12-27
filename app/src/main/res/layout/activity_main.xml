@@ -480,6 +480,16 @@
                 android:textSize="18sp" />
         </FrameLayout>
 
+        <!-- Pantallas de sección: Inicio, En vivo, Películas y Series -->
+        <FrameLayout
+            android:id="@+id/sectionPage"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:paddingStart="64dp"
+            android:background="#0B0B1C"
+            android:clickable="true"
+            android:visibility="gone" />
+
         <!-- Menú lateral: solo iconos; al entrar en él con el mando se abren los nombres -->
         <LinearLayout
             android:id="@+id/topNavBar"
@@ -488,7 +498,7 @@
             android:layout_gravity="start"
             android:orientation="vertical"
             android:paddingTop="16dp"
-            android:paddingBottom="16dp"
+            android:paddingBottom="56dp"
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
             android:background="#FA101030"
@@ -528,8 +538,8 @@
             <TextView
                 android:id="@+id/navBuscar"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginBottom="6dp"
+                android:layout_height="42dp"
+                android:layout_marginBottom="4dp"
                 android:gravity="center_vertical"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
@@ -547,8 +557,8 @@
             <TextView
                 android:id="@+id/navInicio"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginBottom="6dp"
+                android:layout_height="42dp"
+                android:layout_marginBottom="4dp"
                 android:gravity="center_vertical"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
@@ -561,13 +571,32 @@
                 android:focusable="true"
                 android:clickable="true"
                 android:nextFocusUp="@id/navBuscar"
+                android:nextFocusDown="@id/navVivo" />
+
+            <TextView
+                android:id="@+id/navVivo"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginBottom="4dp"
+                android:gravity="center_vertical"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:drawableStart="@drawable/ic_nav_live"
+                android:drawablePadding="14dp"
+                android:contentDescription="En vivo"
+                android:textSize="15sp"
+                android:maxLines="1"
+                android:background="@drawable/menu_item"
+                android:focusable="true"
+                android:clickable="true"
+                android:nextFocusUp="@id/navInicio"
                 android:nextFocusDown="@id/navCanales" />
 
             <TextView
                 android:id="@+id/navCanales"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginBottom="6dp"
+                android:layout_height="42dp"
+                android:layout_marginBottom="4dp"
                 android:gravity="center_vertical"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
@@ -579,14 +608,14 @@
                 android:background="@drawable/menu_item"
                 android:focusable="true"
                 android:clickable="true"
-                android:nextFocusUp="@id/navInicio"
+                android:nextFocusUp="@id/navVivo"
                 android:nextFocusDown="@id/navPeliculas" />
 
             <TextView
                 android:id="@+id/navPeliculas"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginBottom="6dp"
+                android:layout_height="42dp"
+                android:layout_marginBottom="4dp"
                 android:gravity="center_vertical"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
@@ -599,6 +628,25 @@
                 android:focusable="true"
                 android:clickable="true"
                 android:nextFocusUp="@id/navCanales"
+                android:nextFocusDown="@id/navSeries" />
+
+            <TextView
+                android:id="@+id/navSeries"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginBottom="4dp"
+                android:gravity="center_vertical"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:drawableStart="@drawable/ic_nav_series"
+                android:drawablePadding="14dp"
+                android:contentDescription="Series"
+                android:textSize="15sp"
+                android:maxLines="1"
+                android:background="@drawable/menu_item"
+                android:focusable="true"
+                android:clickable="true"
+                android:nextFocusUp="@id/navPeliculas"
                 android:nextFocusDown="@id/navAjustes" />
 
             <View
@@ -609,8 +657,8 @@
             <TextView
                 android:id="@+id/navAjustes"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginBottom="6dp"
+                android:layout_height="42dp"
+                android:layout_marginBottom="4dp"
                 android:gravity="center_vertical"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
@@ -622,7 +670,7 @@
                 android:background="@drawable/menu_item"
                 android:focusable="true"
                 android:clickable="true"
-                android:nextFocusUp="@id/navPeliculas"
+                android:nextFocusUp="@id/navSeries"
                 android:nextFocusDown="@id/navAjustes" />
         </LinearLayout>
 
