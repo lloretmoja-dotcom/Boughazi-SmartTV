@@ -130,6 +130,7 @@ class MainActivity : AppCompatActivity() {
     // CH− y los números se mueven solo entre los favoritos.
     private var favoritesMode = false
     private lateinit var loadingBall: View
+    private var overlayShownAt = 0L
     private var ballSpinner: ObjectAnimator? = null
     private lateinit var debugInfoText: TextView
     private lateinit var pairingSection: View
@@ -850,6 +851,8 @@ class MainActivity : AppCompatActivity() {
         loadingOverlay.alpha = 1f
         loadingOverlay.visibility = View.VISIBLE
         loadingBall.rotation = 0f
+        overlayShownAt = android.os.SystemClock.elapsedRealtime()
+        runLettersIn()
         ballSpinner = ObjectAnimator.ofFloat(loadingBall, View.ROTATION, 0f, 360f).apply {
             duration = 1600L
             repeatCount = ValueAnimator.INFINITE
@@ -860,9 +863,30 @@ class MainActivity : AppCompatActivity() {
         loadingOverlay.postDelayed({ hideLoadingOverlay() }, 20000L)
     }
 
+    /** "BH" llega corriendo desde la izquierda, debajo de la pelota, y se agranda. */
+    private fun runLettersIn() {
+        val letters = findViewById<View>(R.id.loadingLetters)
+        letters.animate().cancel()
+        letters.translationX = -resources.displayMetrics.widthPixels.toFloat()
+        letters.scaleX = 0.6f
+        letters.scaleY = 0.6f
+        letters.visibility = View.VISIBLE
+        letters.animate()
+            .translationX(0f).scaleX(1.3f).scaleY(1.3f)
+            .setStartDelay(300L).setDuration(1100L)
+            .setInterpolator(android.view.animation.OvershootInterpolator(1.4f))
+            .start()
+    }
+
     /** Al abrirse los canales, la pelota desaparece con un fundido suave. */
     private fun hideLoadingOverlay() {
         if (loadingOverlay.visibility != View.VISIBLE) return
+        // Se deja un mínimo en pantalla para que se vea entrar "BH".
+        val pending = 3000L - (android.os.SystemClock.elapsedRealtime() - overlayShownAt)
+        if (pending > 0) {
+            loadingOverlay.postDelayed({ hideLoadingOverlay() }, pending)
+            return
+        }
         loadingOverlay.animate().alpha(0f).setDuration(400L).withEndAction {
             loadingOverlay.visibility = View.GONE
             ballSpinner?.cancel()

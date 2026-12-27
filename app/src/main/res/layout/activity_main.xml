@@ -694,6 +694,22 @@
                 android:layout_gravity="center"
                 android:contentDescription="BH"
                 android:src="@drawable/app_logo" />
+
+            <TextView
+                android:id="@+id/loadingLetters"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:translationY="135dp"
+                android:text="BH"
+                android:textColor="#FFFFFF"
+                android:textSize="64sp"
+                android:textStyle="bold|italic"
+                android:shadowColor="#E50914"
+                android:shadowDx="4"
+                android:shadowDy="4"
+                android:shadowRadius="12"
+                android:visibility="invisible" />
         </FrameLayout>
 
         <!-- Franja de publicidad, siempre visible abajo del todo -->
