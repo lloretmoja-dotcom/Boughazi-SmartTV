@@ -33,6 +33,7 @@ class MainActivity : AppCompatActivity() {
     private val authRepository = AuthRepository()
     private val codeRepository = CodeRepository()
     private val channelRepository = ChannelRepository()
+    private val channelCache by lazy { ChannelCache(this) }
     private val presenceRepository = PresenceRepository()
     private val pairingRepository = PairingRepository()
     private lateinit var sessionManager: SessionManager
@@ -821,6 +822,7 @@ class MainActivity : AppCompatActivity() {
                 allChannels = result.channels
                 categories = allChannels.map { it.category }.distinct()
                 updateDebugInfo(allChannels.size, categories.size, result.totalReportedByServer)
+                saveChannelCopy(currentSession.userId, result.channels)
 
                 refreshCategoryList()
 
@@ -904,29 +906,43 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
+    /** Solo se guarda la lista oficial; una lista vinculada no deja copia. */
+    private fun saveChannelCopy(userId: String, channels: List<Channel>) {
+        if (activePairing != null) {
+            channelCache.delete(userId)
+            return
+        }
+        lifecycleScope.launch { channelCache.save(userId, channels) }
+    }
+
+    /**
+     * Si hay copia guardada en la tele, se enseña al momento y después se
+     * pregunta al servidor. Si el servidor no contesta, se queda la copia.
+     */
     private suspend fun loadChannels(currentSession: UserSession, allowRetry: Boolean) {
+        val saved = channelCache.load(currentSession.userId)
+        if (saved.isNotEmpty()) {
+            showLoadedChannels(saved)
+            catalogRefreshInProgress = true
+            try {
+                refreshChannelsQuietly(currentSession, allowRetry = true)
+            } finally {
+                catalogRefreshInProgress = false
+            }
+            return
+        }
         when (val result = fetchActiveChannels(currentSession)) {
             is ChannelsResult.Success -> {
-                allChannels = result.channels
-                categories = allChannels.map { it.category }.distinct()
-                loadingText.visibility = View.GONE
-
-                if (allChannels.isEmpty()) {
+                if (result.channels.isEmpty()) {
+                    allChannels = result.channels
                     loadingText.text = "Todavía no hay canales disponibles."
                     loadingText.visibility = View.VISIBLE
                     hideLoadingOverlay()
                     return
                 }
-
-                refreshCategoryList()
-
+                saveChannelCopy(currentSession.userId, result.channels)
+                showLoadedChannels(result.channels)
                 updateDebugInfo(allChannels.size, categories.size, result.totalReportedByServer)
-
-                val country = savedCountry()
-                playChannel(allChannels.indexOfFirst { it.category == country }.coerceAtLeast(0))
-                countryPromptPending = !countryPrefs.contains("country") && categories.size > 1
-                startPresenceHeartbeat()
-                hideLoadingOverlay()
             }
             is ChannelsResult.Failure -> {
                 if (allowRetry && (result.httpStatus == 401 || result.httpStatus == 403)) {
@@ -951,6 +967,20 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    /** Pone la lista en pantalla y empieza a ver un canal. */
+    private fun showLoadedChannels(channels: List<Channel>) {
+        allChannels = channels
+        categories = allChannels.map { it.category }.distinct()
+        loadingText.visibility = View.GONE
+        refreshCategoryList()
+
+        val country = savedCountry()
+        playChannel(allChannels.indexOfFirst { it.category == country }.coerceAtLeast(0))
+        countryPromptPending = !countryPrefs.contains("country") && categories.size > 1
+        startPresenceHeartbeat()
+        hideLoadingOverlay()
     }
 
     /** Países + (si hay) la carpeta "★ Favoritos" arriba del todo. */
