@@ -26,13 +26,6 @@
         android:theme="@style/Theme.BoughaziTV"
         android:usesCleartextTraffic="true">
 
-        <!-- ID de aplicación de Google AdMob. Este es el ID DE PRUEBA
-             oficial de Google (no genera ingresos). Cámbialo por el tuyo
-             real en cuanto crees tu cuenta de AdMob. -->
-        <meta-data
-            android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-3940256099942544~3347511713" />
-
         <!-- Carpeta desde la que se comparte el APK descargado con el
              instalador de Android (actualizador interno). -->
         <provider

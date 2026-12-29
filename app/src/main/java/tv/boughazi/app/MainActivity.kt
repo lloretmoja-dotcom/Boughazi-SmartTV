@@ -25,10 +25,6 @@ import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.gms.ads.AdRequest
-import com.google.android.gms.ads.AdSize
-import com.google.android.gms.ads.AdView
-import com.google.android.gms.ads.MobileAds
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -170,7 +166,6 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         sessionManager = SessionManager(this)
-        MobileAds.initialize(this)
 
         welcomeSection = findViewById(R.id.welcomeSection)
         loginPanelSection = findViewById(R.id.loginPanelSection)
@@ -217,7 +212,6 @@ class MainActivity : AppCompatActivity() {
         setupPairingSection()
         setupTopNav()
         setupMovies()
-        setupAdBanner()
         setupPhone()
 
         val saved = sessionManager.load()
@@ -879,7 +873,6 @@ class MainActivity : AppCompatActivity() {
         loadingOverlay.animate().cancel()
         loadingOverlay.alpha = 1f
         loadingOverlay.visibility = View.VISIBLE
-        findViewById<View>(R.id.adContainer).visibility = View.GONE
         overlayShownAt = android.os.SystemClock.elapsedRealtime()
         introView.start()
         // Red de seguridad: si algo se queda colgado, a los 20 s se quita sola.
@@ -896,7 +889,6 @@ class MainActivity : AppCompatActivity() {
         }
         loadingOverlay.animate().alpha(0f).setDuration(400L).withEndAction {
             loadingOverlay.visibility = View.GONE
-            findViewById<View>(R.id.adContainer).visibility = View.VISIBLE
             exoPlayer?.volume = 1f
             if (countryPromptPending) {
                 countryPromptPending = false
@@ -1815,7 +1807,7 @@ class MainActivity : AppCompatActivity() {
 
         // La pantalla del móvil es más baja que la de la tele: se aprietan
         // los márgenes para que quepan la lista, el menú y la entrada.
-        channelsList.setPadding(channelsList.paddingLeft, dp(64), channelsList.paddingRight, dp(56))
+        channelsList.setPadding(channelsList.paddingLeft, dp(64), channelsList.paddingRight, dp(8))
         categoriesList.setPadding(categoriesList.paddingLeft, dp(16), categoriesList.paddingRight, categoriesList.paddingBottom)
         topNavBar.setPadding(topNavBar.paddingLeft, dp(4), topNavBar.paddingRight, dp(4))
         menuItems().forEach { item ->
@@ -1826,15 +1818,6 @@ class MainActivity : AppCompatActivity() {
         }
         listOf(welcomeSection, loginPanelSection, signUpPanelSection, forgotPanelSection, codeSection)
             .forEach { it.setPadding(dp(12), dp(8), dp(12), dp(8)) }
-    }
-
-    private fun setupAdBanner() {
-        val testAdUnitId = "ca-app-pub-3940256099942544/6300978111"
-        val adView = AdView(this)
-        adView.adUnitId = testAdUnitId
-        adView.setAdSize(AdSize.BANNER)
-        findViewById<android.widget.FrameLayout>(R.id.adContainer).addView(adView)
-        adView.loadAd(AdRequest.Builder().build())
     }
 
     private fun showOnly(view: View) {

@@ -49,8 +49,7 @@ class SectionPage(private val context: Context, private val container: FrameLayo
 
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            // Abajo queda sitio para la franja de publicidad.
-            setPadding(0, dp(16), 0, dp(90))
+            setPadding(0, dp(16), 0, dp(24))
         }
         column.addView(hero(label, title, body, button, onButton, overVideo, second))
         rows.filter { it.cards.isNotEmpty() }.forEach { row ->

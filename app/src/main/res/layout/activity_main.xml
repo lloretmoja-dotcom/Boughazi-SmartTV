@@ -452,7 +452,7 @@
             android:paddingStart="14dp"
             android:paddingTop="150dp"
             android:paddingEnd="20dp"
-            android:paddingBottom="70dp"
+            android:paddingBottom="16dp"
             android:clipToPadding="true"
             android:visibility="gone" />
 
@@ -576,7 +576,7 @@
             android:layout_gravity="start"
             android:orientation="vertical"
             android:paddingTop="16dp"
-            android:paddingBottom="56dp"
+            android:paddingBottom="12dp"
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
             android:background="#FA101030"
@@ -758,7 +758,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"
-            android:layout_marginBottom="64dp"
+            android:layout_marginBottom="16dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:background="#D0141414"
@@ -811,14 +811,6 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent" />
         </FrameLayout>
-
-        <!-- Franja de publicidad, siempre visible abajo del todo -->
-        <FrameLayout
-            android:id="@+id/adContainer"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_gravity="bottom"
-            android:background="#0B0B0B" />
 
         <!-- ============ VINCULAR POR CÓDIGO (Web Pairing) ============
              Pantalla que tapa todo: enseña un código grande para
