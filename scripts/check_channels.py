@@ -63,6 +63,18 @@ ESPERA_MAXIMA_CONGELADO = 12  # segundos que se espera para ver si un directo av
 TANDA_ACTUALIZACION = 200  # ids por petición al marcar/borrar en Supabase
 
 
+# Países cuyos canales suelen abrir solo desde dentro: este robot comprueba
+# desde EE. UU., así que no puede saber si de verdad están caídos.
+PAISES_PROTEGIDOS = {"España"}
+
+
+def _no_se_puede_juzgar(channel, fallo):
+    """True si el fallo puede deberse a que el canal solo abre en su país."""
+    if fallo.tipo == "error_http" and fallo.detalle.endswith((" 403", " 451")):
+        return True
+    return channel.get("category") in PAISES_PROTEGIDOS and fallo.tipo == "sin_respuesta"
+
+
 def _now_iso():
     return datetime.datetime.now(datetime.timezone.utc).isoformat()
 
@@ -438,7 +450,14 @@ async def main():
         results = await asyncio.gather(*(check_one(session, sem, ch) for ch in channels))
 
         fallos = {ch["id"]: f for ch, f in zip(channels, results) if f is not None}
-        dead = [ch for ch in channels if ch["id"] in fallos]
+        # Posibles bloqueos por país: no se ocultan ni se borran, y si estaban
+        # ocultos vuelven a verse. Cada tele sabrá si le abren o no.
+        dudosos = [ch for ch in channels if ch["id"] in fallos and _no_se_puede_juzgar(ch, fallos[ch["id"]])]
+        dudosos_ids = {ch["id"] for ch in dudosos}
+        if dudosos:
+            print(f"Posibles bloqueos por país (se dejan visibles): {len(dudosos)}")
+
+        dead = [ch for ch in channels if ch["id"] in fallos and ch["id"] not in dudosos_ids]
         alive = [ch for ch in channels if ch["id"] not in fallos]
         alive_ids = [ch["id"] for ch in alive]
 
@@ -461,7 +480,12 @@ async def main():
                 sys.exit(1)
 
         ahora = datetime.datetime.now(datetime.timezone.utc)
-        to_delete = [ch for ch in dead if _lleva_caido_demasiado(ch, ahora)]
+        # Los canales de países protegidos se ocultan si fallan claramente,
+        # pero el robot nunca los borra.
+        to_delete = [
+            ch for ch in dead
+            if ch.get("category") not in PAISES_PROTEGIDOS and _lleva_caido_demasiado(ch, ahora)
+        ]
         to_delete_ids = {ch["id"] for ch in to_delete}
         to_flag = [ch for ch in dead if ch["id"] not in to_delete_ids and not ch.get("is_broken")]
 
@@ -488,7 +512,7 @@ async def main():
 
         # 3) A los que sí funcionan se les anota cuándo se comprobaron
         # (y si estaban marcados como caídos, vuelven a aparecer en la app).
-        await mark_checked(session, sem, alive_ids)
+        await mark_checked(session, sem, alive_ids + list(dudosos_ids))
 
         await guardar_informe(session, {
             "started_at": inicio, "finished_at": _now_iso(), "total": len(channels) + len(duplicate_ids),
