@@ -39,6 +39,8 @@ class MainActivity : AppCompatActivity() {
 
     private var session: UserSession? = null
     private var allChannels: List<Channel> = emptyList()
+    /** Enlaces de YouTube: no son canales del zapping, salen en "En vivo". */
+    private var liveVideos: List<Channel> = emptyList()
     private var categories: List<String> = emptyList()
     private var currentIndex = -1
 
@@ -817,7 +819,7 @@ class MainActivity : AppCompatActivity() {
                 // o a otra lista vinculada): los canales son otros.
                 val sourceChanged = activeSourceKey() != sourceBefore
 
-                allChannels = result.channels
+                allChannels = withoutLiveVideos(result.channels)
                 categories = allChannels.map { it.category }.distinct()
                 updateDebugInfo(allChannels.size, categories.size, result.totalReportedByServer)
                 saveChannelCopy(currentSession.userId, result.channels)
@@ -967,7 +969,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Pone la lista en pantalla y empieza a ver un canal. */
     private fun showLoadedChannels(channels: List<Channel>) {
-        allChannels = channels
+        allChannels = withoutLiveVideos(channels)
         categories = allChannels.map { it.category }.distinct()
         loadingText.visibility = View.GONE
         refreshCategoryList()
@@ -977,6 +979,31 @@ class MainActivity : AppCompatActivity() {
         startPresenceHeartbeat()
         hideLoadingOverlay()
     }
+
+    private fun withoutLiveVideos(channels: List<Channel>): List<Channel> {
+        val (videos, normal) = channels.partition { YouTubeActivity.videoId(it.streamUrl) != null }
+        liveVideos = videos
+        return normal
+    }
+
+    private fun liveVideoRow() = SectionPage.Row(
+        "● En directo",
+        liveVideos.map { video ->
+            SectionPage.Card(
+                video.name,
+                loadImage = { image ->
+                    val cover = video.logoUrl
+                        ?: "https://i.ytimg.com/vi/${YouTubeActivity.videoId(video.streamUrl)}/hqdefault.jpg"
+                    ImageLoader.load(lifecycleScope, cover, image)
+                }
+            ) {
+                startActivity(
+                    Intent(this, YouTubeActivity::class.java)
+                        .putExtra(YouTubeActivity.EXTRA_URL, video.streamUrl)
+                )
+            }
+        }
+    )
 
     /** El último canal que se vio; si ya no está, el primero del país elegido. */
     private fun startIndex(): Int {
@@ -1425,6 +1452,7 @@ class MainActivity : AppCompatActivity() {
             "Ver canales",
             { showChannelBrowser() },
             listOf(
+                liveVideoRow(),
                 soonRow("Ahora", listOf("Partido 1", "Partido 2", "Partido 3", "Partido 4")),
                 soonRow("Hoy", listOf("Fútbol", "Baloncesto", "Tenis", "Motor"))
             )

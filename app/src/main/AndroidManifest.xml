@@ -50,6 +50,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Directos de YouTube. -->
+        <activity
+            android:name=".YouTubeActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
         <!-- Reproductor de películas (pantalla completa). -->
         <activity
             android:name=".MoviePlayerActivity"

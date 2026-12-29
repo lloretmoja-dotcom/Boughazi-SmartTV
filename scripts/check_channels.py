@@ -290,6 +290,12 @@ async def check_one(session, sem, channel):
     if not url.startswith("http"):
         return Fallo("vacio", "El enlace no empieza por http:// o https://")
 
+    # Los directos de YouTube son páginas web, no listas de vídeo: no se
+    # pueden comprobar así y no se tocan.
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    if host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com"):
+        return None
+
     headers = {"User-Agent": PLAYER_USER_AGENT}
 
     async def attempt():
