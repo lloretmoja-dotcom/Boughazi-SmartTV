@@ -22,6 +22,17 @@ object ImageLoader {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
+    // Los carteles muy grandes se reducen al leerlos.
+    private fun decode(bytes: ByteArray): Bitmap? {
+        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+        var sample = 1
+        while (size.outWidth / (sample * 2) >= 360) sample *= 2
+        return BitmapFactory.decodeByteArray(
+            bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }
+        )
+    }
+
     fun load(scope: CoroutineScope, url: String?, into: ImageView) {
         // Se apunta qué logo se espera en esta imagen. Al hacer zapping
         // rápido, si llega tarde el logo de un canal anterior, se descarta
@@ -39,7 +50,7 @@ object ImageLoader {
         scope.launch {
             val bitmap = withContext(Dispatchers.IO) {
                 try {
-                    BitmapFactory.decodeStream(URL(url).openStream())
+                    decode(URL(url).openStream().use { it.readBytes() })
                 } catch (e: Exception) {
                     null
                 }

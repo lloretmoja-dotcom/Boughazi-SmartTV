@@ -1243,24 +1243,40 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openSearch() {
-        val input = EditText(this)
-        input.hint = "Nombre del canal"
-        input.setSingleLine()
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("Buscar canal")
-            .setView(input)
-            .setPositiveButton("Buscar") { _, _ ->
-                searchQuery = input.text.toString().trim()
-                if (searchQuery.isEmpty()) return@setPositiveButton
-                showChannelBrowser()
-                if (channelsFor(searchCategory).isEmpty()) {
-                    Toast.makeText(this, "No hay canales con ese nombre", Toast.LENGTH_SHORT).show()
-                } else {
-                    onCategorySelected(searchCategory)
+        val favIds = favorites.ids()
+        val country = savedCountry().orEmpty()
+        // Sin escribir nada: los directos, los favoritos y el país elegido.
+        val suggestions = (liveVideos +
+            allChannels.filter { it.id in favIds } +
+            allChannels.filter { country.isEmpty() || it.category == country }).distinctBy { it.id }
+        SearchScreen(
+            this,
+            liveVideos + allChannels,
+            suggestions,
+            isWatching = { channel -> allChannels.getOrNull(currentIndex)?.id == channel.id },
+            isFavorite = { channel -> favorites.isFavorite(channel.id) }
+        ) { picked ->
+            if (picked.id.startsWith(SearchScreen.MOVIE_PREFIX) &&
+                YouTubeActivity.videoId(picked.streamUrl) == null
+            ) {
+                startActivity(
+                    Intent(this, MoviePlayerActivity::class.java)
+                        .putExtra(MoviePlayerActivity.EXTRA_URL, picked.streamUrl)
+                )
+            } else if (YouTubeActivity.videoId(picked.streamUrl) != null) {
+                startActivity(
+                    Intent(this, YouTubeActivity::class.java)
+                        .putExtra(YouTubeActivity.EXTRA_URL, picked.streamUrl)
+                )
+            } else {
+                val index = allChannels.indexOfFirst { it.id == picked.id }
+                if (index >= 0) {
+                    favoritesMode = false
+                    goHome()
+                    playChannel(index)
                 }
             }
-            .setNegativeButton("Cancelar", null)
-            .show()
+        }.show()
     }
 
     // ===================== BARRA SUPERIOR + PELÍCULAS =====================
@@ -1355,21 +1371,6 @@ class MainActivity : AppCompatActivity() {
         moviesList.adapter = movieAdapter
     }
 
-    /** Pide las películas a Supabase; si hay, enseña los carteles. */
-    private fun loadMovies() {
-        lifecycleScope.launch {
-            val movies = MovieRepository.fetchAll()
-            if (!isMoviesOpen() || openSection != navPeliculas) return@launch
-            if (movies.isNullOrEmpty()) return@launch
-            movieAdapter.submit(movies)
-            moviesStatus.visibility = View.GONE
-            sectionPageView.visibility = View.GONE
-            moviesSection.visibility = View.VISIBLE
-            updateTopNav()
-            navPeliculas.requestFocus()
-        }
-    }
-
     // ===================== PANTALLAS DE SECCIÓN =====================
 
     /** En Inicio el canal sigue viéndose detrás; en las demás secciones se pausa. */
@@ -1434,8 +1435,8 @@ class MainActivity : AppCompatActivity() {
             listOf(
                 channelRow("★ Favoritos", allChannels.filter { it.id in favIds }),
                 channelRow(if (country.isEmpty()) "Canales" else "Canales de $country", countryChannels),
-                soonRow("Películas", listOf("Estrenos", "Acción", "Comedia", "Infantil", "Árabes")),
-                soonRow("Series", listOf("Novedades", "Drama", "Comedia", "Infantil", "Árabes"))
+                if (movieCatalog.isEmpty()) soonPosters("Películas") else posterRow("Películas", movieCatalog.take(15)),
+                soonPosters("Series")
             ),
             overVideo = true,
             second = "Todos los canales" to { showChannelBrowser() }
@@ -1459,21 +1460,83 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    /** Las últimas películas recibidas, para enseñarlas al momento. */
+    private var movieCatalog: List<Movie> = emptyList()
+
     /** Abre Películas. El vídeo de la tele se pausa. */
     private fun showMovies() {
         openPage(navPeliculas)
-        sectionPage.show(
-            "PELÍCULAS",
-            "Próximamente",
-            "Aquí estarán las películas.",
-            "Ver canales",
-            { showChannelBrowser() },
-            listOf(
-                soonRow("Estrenos", listOf("Película 1", "Película 2", "Película 3", "Película 4", "Película 5")),
-                soonRow("Por género", listOf("Acción", "Comedia", "Drama", "Infantil", "Árabes"))
+        renderMovies()
+        lifecycleScope.launch {
+            val movies = MovieRepository.fetchAll() ?: return@launch
+            if (movies == movieCatalog) return@launch
+            movieCatalog = movies
+            if (openSection == navPeliculas && sectionPageView.visibility == View.VISIBLE) renderMovies()
+        }
+    }
+
+    private fun posterRow(title: String, movies: List<Movie>) = SectionPage.Row(
+        title,
+        movies.map { movie ->
+            SectionPage.Card(
+                movie.title,
+                listOfNotNull(movie.year?.toString(), movie.category.ifBlank { null }).joinToString(" · "),
+                loadImage = { image -> ImageLoader.load(lifecycleScope, movie.posterUrl, image) },
+                poster = true
+            ) { openMovie(movie) }
+        }
+    )
+
+    /** Huecos de cartel para lo que todavía no tiene contenido. */
+    private fun soonPosters(title: String) = SectionPage.Row(
+        title,
+        List(7) { SectionPage.Card("Próximamente", poster = true) { comingSoon() } }
+    )
+
+    private fun movieStarted(movie: Movie) =
+        getSharedPreferences("boughazi_tv_movies", MODE_PRIVATE).getLong(movie.videoUrl, 0L) > 0L
+
+    private fun openMovie(movie: Movie) {
+        MovieDetail.show(this, movie, movieStarted(movie)) {
+            val intent = if (YouTubeActivity.videoId(movie.videoUrl) != null) {
+                Intent(this, YouTubeActivity::class.java).putExtra(YouTubeActivity.EXTRA_URL, movie.videoUrl)
+            } else {
+                Intent(this, MoviePlayerActivity::class.java).putExtra(MoviePlayerActivity.EXTRA_URL, movie.videoUrl)
+            }
+            startActivity(intent)
+        }
+    }
+
+    private fun renderMovies() {
+        val movies = movieCatalog
+        val featured = movies.firstOrNull()
+        if (featured == null) {
+            sectionPage.show(
+                "PELÍCULAS",
+                "Próximamente",
+                "Aquí estarán las películas.",
+                "Ver canales",
+                { showChannelBrowser() },
+                listOf(soonPosters("Estrenos"), soonPosters("Acción"), soonPosters("Comedia"), soonPosters("Infantil"))
             )
+            return
+        }
+        val rows = mutableListOf(
+            posterRow("Seguir viendo", movies.filter { movieStarted(it) }),
+            posterRow("Estrenos", movies.take(20))
         )
-        loadMovies()
+        movies.groupBy { it.category.ifBlank { "Otras" } }.toSortedMap().forEach { (name, list) ->
+            rows.add(posterRow(name, list))
+        }
+        sectionPage.show(
+            "PELÍCULA DESTACADA",
+            featured.title,
+            featured.description.take(140),
+            "▶  Ver",
+            { openMovie(featured) },
+            rows,
+            art = { image -> ImageLoader.load(lifecycleScope, featured.posterUrl, image) }
+        )
     }
 
     private fun showSeries() {
@@ -1484,10 +1547,7 @@ class MainActivity : AppCompatActivity() {
             "Aquí estarán las series, con sus temporadas y capítulos.",
             "Ver canales",
             { showChannelBrowser() },
-            listOf(
-                soonRow("Novedades", listOf("Serie 1", "Serie 2", "Serie 3", "Serie 4", "Serie 5")),
-                soonRow("Por género", listOf("Acción", "Comedia", "Drama", "Infantil", "Árabes"))
-            )
+            listOf(soonPosters("Novedades"), soonPosters("Drama"), soonPosters("Comedia"), soonPosters("Infantil"))
         )
     }
 

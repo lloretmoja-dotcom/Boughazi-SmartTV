@@ -24,6 +24,8 @@ class SectionPage(private val context: Context, private val container: FrameLayo
         val title: String,
         val subtitle: String = "",
         val loadImage: ((ImageView) -> Unit)? = null,
+        /** Cartel alto (películas y series) en vez de tarjeta pequeña. */
+        val poster: Boolean = false,
         val onClick: () -> Unit
     )
 
@@ -42,7 +44,8 @@ class SectionPage(private val context: Context, private val container: FrameLayo
         onButton: () -> Unit,
         rows: List<Row>,
         overVideo: Boolean = false,
-        second: Pair<String, () -> Unit>? = null
+        second: Pair<String, () -> Unit>? = null,
+        art: ((ImageView) -> Unit)? = null
     ) {
         container.removeAllViews()
         firstFocus = null
@@ -51,7 +54,20 @@ class SectionPage(private val context: Context, private val container: FrameLayo
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(16), 0, dp(24))
         }
-        column.addView(hero(label, title, body, button, onButton, overVideo, second))
+        val top = hero(label, title, body, button, onButton, overVideo, second)
+        if (art == null) {
+            column.addView(top)
+        } else {
+            // Destacado con su cartel a la derecha.
+            val line = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            line.addView(top, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                .apply { marginStart = dp(24) })
+            val cover = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+            art(cover)
+            line.addView(cover, LinearLayout.LayoutParams(dp(130), dp(195))
+                .apply { marginStart = dp(12); marginEnd = dp(24) })
+            column.addView(line)
+        }
         rows.filter { it.cards.isNotEmpty() }.forEach { row ->
             column.addView(text(row.title, 18f, 0xFFFFFFFF.toInt(), true).apply {
                 setPadding(dp(24), dp(16), dp(24), dp(6))
@@ -133,7 +149,52 @@ class SectionPage(private val context: Context, private val container: FrameLayo
         }
     }
 
+    private fun posterView(card: Card): View {
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            isFocusable = true
+            isClickable = true
+            setOnClickListener { card.onClick() }
+            layoutParams = LinearLayout.LayoutParams(dp(122), ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { setMargins(dp(4), dp(2), dp(4), dp(2)) }
+        }
+        // Hueco con degradado mientras no haya cartel.
+        val frame = FrameLayout(context).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFF2A2F63.toInt(), 0xFF14152E.toInt(), 0xFF3A1430.toInt())
+            ).apply { cornerRadius = dp(8).toFloat() }
+        }
+        if (card.loadImage == null) {
+            val ball = ImageView(context).apply {
+                setImageResource(R.drawable.app_logo)
+                alpha = 0.35f
+            }
+            frame.addView(ball, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER))
+        } else {
+            val image = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+            frame.addView(image, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            ))
+            card.loadImage.invoke(image)
+        }
+        box.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(168)))
+        box.addView(text(card.title, 13f, 0xFFFFFFFF.toInt(), true).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(2), dp(5), 0, 0)
+        })
+        box.addView(text(card.subtitle, 11f, 0xFF9DA3C0.toInt(), false).apply {
+            maxLines = 1
+            setPadding(dp(2), 0, 0, 0)
+        })
+        paint(box, 0x00000000, 10)
+        return box
+    }
+
     private fun cardView(card: Card): View {
+        if (card.poster) return posterView(card)
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
