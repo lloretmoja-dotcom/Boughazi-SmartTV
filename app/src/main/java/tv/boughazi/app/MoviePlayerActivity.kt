@@ -55,6 +55,9 @@ class MoviePlayerActivity : AppCompatActivity() {
         setContentView(root)
         if (savedInstanceState != null) {
             resumePosition = savedInstanceState.getLong(KEY_POSITION, 0L)
+        } else {
+            // Se sigue la película por donde se dejó la última vez.
+            resumePosition = positions().getLong(url, 0L)
         }
     }
 
@@ -91,11 +94,17 @@ class MoviePlayerActivity : AppCompatActivity() {
         super.onStop()
         player?.let {
             resumePosition = it.currentPosition
+            // Si ya casi había terminado, la próxima vez empieza desde el principio.
+            val finished = it.duration > 0 && resumePosition > it.duration - 60_000L
+            if (finished) resumePosition = 0L
+            if (url.isNotBlank()) positions().edit().putLong(url, resumePosition).apply()
             it.release()
         }
         player = null
         playerView.player = null
     }
+
+    private fun positions() = getSharedPreferences("boughazi_tv_movies", MODE_PRIVATE)
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)

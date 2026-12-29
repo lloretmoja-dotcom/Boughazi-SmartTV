@@ -822,6 +822,11 @@ class MainActivity : AppCompatActivity() {
                 updateDebugInfo(allChannels.size, categories.size, result.totalReportedByServer)
                 saveChannelCopy(currentSession.userId, result.channels)
 
+                currentIndex = playingId
+                    ?.let { id -> allChannels.indexOfFirst { it.id == id } }
+                    ?.takeIf { it >= 0 }
+                    ?: currentIndex.coerceIn(0, (allChannels.size - 1).coerceAtLeast(0))
+
                 refreshCategoryList()
 
                 // Si la persona tiene abierta la lista de canales de un país
@@ -831,16 +836,11 @@ class MainActivity : AppCompatActivity() {
                 // tener que cerrar la aplicación y volver a abrirla.
                 currentlyViewedCategory
                     ?.takeIf { it in displayCategories() && channelsList.visibility == View.VISIBLE }
-                    ?.let { onCategorySelected(it) }
-
-                currentIndex = playingId
-                    ?.let { id -> allChannels.indexOfFirst { it.id == id } }
-                    ?.takeIf { it >= 0 }
-                    ?: currentIndex.coerceIn(0, (allChannels.size - 1).coerceAtLeast(0))
+                    ?.let { onCategorySelected(it, toWatching = false) }
 
                 if (!hadChannelsBefore && allChannels.isNotEmpty()) {
                     loadingText.visibility = View.GONE
-                    playChannel(0)
+                    playChannel(startIndex())
                     startPresenceHeartbeat()
                 } else if (sourceChanged && allChannels.isNotEmpty()) {
                     // Lista distinta: se empieza por su primer canal.
@@ -972,11 +972,22 @@ class MainActivity : AppCompatActivity() {
         loadingText.visibility = View.GONE
         refreshCategoryList()
 
-        val country = savedCountry()
-        playChannel(allChannels.indexOfFirst { it.category == country }.coerceAtLeast(0))
+        playChannel(startIndex())
         countryPromptPending = !countryPrefs.contains("country") && categories.size > 1
         startPresenceHeartbeat()
         hideLoadingOverlay()
+    }
+
+    /** El último canal que se vio; si ya no está, el primero del país elegido. */
+    private fun startIndex(): Int {
+        val lastId = countryPrefs.getString("last_channel", null)
+        val last = allChannels.indexOfFirst { it.id == lastId }
+        if (last >= 0) {
+            favoritesMode = countryPrefs.getBoolean("last_favorites", false)
+            return last
+        }
+        val country = savedCountry()
+        return allChannels.indexOfFirst { it.category == country }.coerceAtLeast(0)
     }
 
     /** Países + (si hay) la carpeta "★ Favoritos" arriba del todo. */
@@ -1036,7 +1047,7 @@ class MainActivity : AppCompatActivity() {
     private fun rowTitle(idx: Int, channel: Channel): String =
         "${idx + 1}  ${channel.name}"
 
-    private fun onCategorySelected(category: String) {
+    private fun onCategorySelected(category: String, toWatching: Boolean = true) {
         currentlyViewedCategory = category
         highlightCategory()
         val channelsInCategory = channelsFor(category)
@@ -1075,6 +1086,15 @@ class MainActivity : AppCompatActivity() {
         }
         channelsList.visibility = View.VISIBLE
         channelsList.requestFocus()
+        // La lista se abre en el canal que se está viendo, no en el primero.
+        val watchingId = allChannels.getOrNull(currentIndex)?.id
+        val watching = channelsInCategory.indexOfFirst { it.id == watchingId }
+        if (toWatching && watching >= 0) {
+            (channelsList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(watching, 0)
+            channelsList.post {
+                channelsList.findViewHolderForAdapterPosition(watching)?.itemView?.requestFocus()
+            }
+        }
     }
 
     private fun savedCountry(): String? = countryPrefs.getString("country", null)
@@ -1480,8 +1500,8 @@ class MainActivity : AppCompatActivity() {
         if (current != null) {
             // Si se está viendo desde "★ Favoritos", la lista se abre ahí.
             val inFavorites = favoritesMode && favorites.isFavorite(current.id)
-            onCategorySelected(if (inFavorites) favCategory else current.category)
-            channelsList.requestFocus()
+            // El país elegido no cambia solo, aunque se vea un canal de otro.
+            onCategorySelected(if (inFavorites) favCategory else chosenCountry() ?: current.category)
         } else {
             categoriesList.requestFocus()
         }
@@ -1505,6 +1525,11 @@ class MainActivity : AppCompatActivity() {
         retryRunnable?.let { handler.removeCallbacks(it) }
         currentIndex = index
         val channel = allChannels[index]
+        // Se recuerda para volver a este mismo canal al abrir la app otra vez.
+        countryPrefs.edit()
+            .putString("last_channel", channel.id)
+            .putBoolean("last_favorites", favoritesMode)
+            .apply()
         exoPlayer?.apply {
             setMediaItem(MediaItem.fromUri(channel.streamUrl))
             prepare()
