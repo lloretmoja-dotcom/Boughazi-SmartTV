@@ -1,10 +1,13 @@
 package tv.boughazi.app
 
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.GestureDetector
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.EditText
@@ -215,6 +218,7 @@ class MainActivity : AppCompatActivity() {
         setupTopNav()
         setupMovies()
         setupAdBanner()
+        setupPhone()
 
         val saved = sessionManager.load()
         if (saved == null) {
@@ -1770,6 +1774,58 @@ class MainActivity : AppCompatActivity() {
     private fun updatePresenceChannel(channelId: String) {
         val currentSession = session ?: return
         lifecycleScope.launch { presenceRepository.ping(currentSession, channelId) }
+    }
+
+    /**
+     * La misma app sirve para el móvil: se toca la pantalla para abrir o
+     * cerrar la lista y se desliza el dedo arriba o abajo para cambiar de
+     * canal. En la tele no se activa nada de esto.
+     */
+    private fun setupPhone() {
+        val isPhone = packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN) &&
+            !packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+        if (!isPhone) return
+
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val minSwipe = dp(60)
+
+        val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
+
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                if (categoriesColumn.visibility == View.VISIBLE || channelsList.visibility == View.VISIBLE) {
+                    hideChannelBrowser()
+                } else {
+                    openBrowserAtCurrentChannel()
+                }
+                return true
+            }
+
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+                if (e1 == null) return false
+                if (categoriesColumn.visibility == View.VISIBLE || channelsList.visibility == View.VISIBLE) return false
+                val moved = e2.y - e1.y
+                if (kotlin.math.abs(moved) < minSwipe || kotlin.math.abs(moved) < kotlin.math.abs(e2.x - e1.x)) return false
+                if (moved < 0) zapNext() else zapPrevious()
+                return true
+            }
+        })
+        playerView.setOnTouchListener { _, event -> gestures.onTouchEvent(event) }
+
+        // La pantalla del móvil es más baja que la de la tele: se aprietan
+        // los márgenes para que quepan la lista, el menú y la entrada.
+        channelsList.setPadding(channelsList.paddingLeft, dp(64), channelsList.paddingRight, dp(56))
+        categoriesList.setPadding(categoriesList.paddingLeft, dp(16), categoriesList.paddingRight, categoriesList.paddingBottom)
+        topNavBar.setPadding(topNavBar.paddingLeft, dp(4), topNavBar.paddingRight, dp(4))
+        menuItems().forEach { item ->
+            item.layoutParams = (item.layoutParams as android.view.ViewGroup.MarginLayoutParams).apply {
+                height = dp(34)
+                bottomMargin = dp(1)
+            }
+        }
+        listOf(welcomeSection, loginPanelSection, signUpPanelSection, forgotPanelSection, codeSection)
+            .forEach { it.setPadding(dp(12), dp(8), dp(12), dp(8)) }
     }
 
     private fun setupAdBanner() {
