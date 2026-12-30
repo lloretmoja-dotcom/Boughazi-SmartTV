@@ -502,10 +502,11 @@ async function main() {
 
   // Freno de seguridad: si casi nada responde, el problema es la red del
   // servidor de GitHub, no los canales. No se toca nada.
-  if (report.tested >= 200 && report.working / toTest.length < 0.05) {
-    throw new Error(
-      `Solo ${report.working} de ${toTest.length} canales responden: parece un fallo de red, no se ha tocado nada.`
-    );
+  // Solo se añade o se arregla con enlaces que han respondido, así que basta
+  // con parar si no responde ninguno. Es normal que respondan pocos: los que
+  // funcionan ya se añadieron otros días.
+  if (report.tested >= 200 && report.working === 0) {
+    throw new Error(`No responde ninguno de ${toTest.length} canales: parece un fallo de red, no se ha tocado nada.`);
   }
 
   // Numeración: cada país sigue donde se quedó.

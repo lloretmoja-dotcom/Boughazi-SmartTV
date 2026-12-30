@@ -42,6 +42,7 @@ como un "secreto" del repositorio, ver check-channels.yml).
 """
 
 import asyncio
+import contextlib
 import datetime
 import os
 import sys
@@ -52,7 +53,8 @@ import aiohttp
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "https://oansihwqjcfjackfhgbd.supabase.co").rstrip("/")
 SUPABASE_SERVICE_ROLE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
 
-CONCURRENCY = 50
+CONCURRENCY = 120  # descargas a la vez
+POR_SERVIDOR = 16  # como mucho, a la vez contra un mismo servidor
 REQUEST_TIMEOUT_SECONDS = 10
 PAGE_SIZE = 1000
 SEGUNDA_ESPERA_SEGUNDOS = 3  # pausa antes del segundo intento, por si el corte era pasajero
@@ -100,9 +102,16 @@ async def fetch_all_channels(session):
             "Range-Unit": "items",
             "Range": f"{offset}-{offset + PAGE_SIZE - 1}",
         }
-        async with session.get(url, headers=headers) as resp:
-            resp.raise_for_status()
-            batch = await resp.json()
+        for intento in range(1, 5):
+            try:
+                async with session.get(url, headers=headers) as resp:
+                    resp.raise_for_status()
+                    batch = await resp.json()
+                break
+            except (aiohttp.ClientError, asyncio.TimeoutError):
+                if intento == 4:
+                    raise
+                await asyncio.sleep(5 * intento)  # fallo pasajero de la base de datos
         channels.extend(batch)
         if len(batch) < PAGE_SIZE:
             break
@@ -194,7 +203,14 @@ class Fallo(Exception):
         self.detalle = detalle
 
 
-async def _descargar(session, url, headers):
+async def _descargar(session, url, headers, turno):
+    """Como _descargar_ya, pero respetando los turnos. El turno solo se
+    ocupa mientras se descarga: las esperas no frenan a los demás canales."""
+    async with turno(url):
+        return await _descargar_ya(session, url, headers)
+
+
+async def _descargar_ya(session, url, headers):
     """Descarga el principio de un enlace. Devuelve (content_type, texto)
     o lanza Fallo con el motivo exacto (error 404/500, redirecciones en
     bucle, el servidor no contesta…)."""
@@ -239,14 +255,14 @@ def _estado_directo(texto):
     return (secuencia, trozos[-1] if trozos else ""), espera
 
 
-async def _comprobar_contenido(session, url, headers, saltos_restantes=2):
+async def _comprobar_contenido(session, url, headers, turno, saltos_restantes=2):
     """Comprueba que un enlace de verdad sirve contenido de vídeo real,
     no solo que "conecta" (HTTP 200). Sigue una lista maestra hasta la
     lista final si hace falta, con un límite de saltos por seguridad.
     En los directos, además, vuelve a mirar la lista un poco después para
     ver si avanza: si sigue exactamente igual, la emisión está congelada.
     Si algo falla, lanza Fallo con el motivo."""
-    content_type, texto = await _descargar(session, url, headers)
+    content_type, texto = await _descargar(session, url, headers, turno)
 
     if _es_lista_m3u(url) or (texto or "").strip().upper().startswith("#EXTM3U"):
         es_valida, url_a_seguir = _analizar_playlist(texto or "")
@@ -259,12 +275,12 @@ async def _comprobar_contenido(session, url, headers, saltos_restantes=2):
             # relativa ("/algo.m3u8") — hay que unirla con la dirección
             # base para que sea una dirección completa de verdad.
             siguiente_url = urllib.parse.urljoin(url, url_a_seguir)
-            return await _comprobar_contenido(session, siguiente_url, headers, saltos_restantes - 1)
+            return await _comprobar_contenido(session, siguiente_url, headers, turno, saltos_restantes - 1)
 
         estado, espera = _estado_directo(texto)
         if estado is not None:
             await asyncio.sleep(espera)
-            _, texto_despues = await _descargar(session, url, headers)
+            _, texto_despues = await _descargar(session, url, headers, turno)
             estado_despues, _ = _estado_directo(texto_despues)
             if estado_despues == estado:
                 raise Fallo("congelado", f"La emisión no avanza (igual tras {espera:.0f} segundos)")
@@ -279,7 +295,7 @@ async def _comprobar_contenido(session, url, headers, saltos_restantes=2):
         raise Fallo("vacio", "No devuelve vídeo")
 
 
-async def check_one(session, sem, channel):
+async def check_one(session, turno, channel):
     """Devuelve None si el canal responde bien Y de verdad sirve
     contenido real (no una página de error, ni una lista vacía
     disfrazada de "200 OK", ni un directo congelado), o el Fallo con el
@@ -300,22 +316,35 @@ async def check_one(session, sem, channel):
 
     async def attempt():
         try:
-            await _comprobar_contenido(session, url, headers)
+            await _comprobar_contenido(session, url, headers, turno)
             return None
         except Fallo as f:
             return f
         except Exception as e:  # noqa: BLE001
             return Fallo("sin_respuesta", f"Fallo inesperado ({e.__class__.__name__})")
 
-    async with sem:
-        fallo = await attempt()
+    fallo = await attempt()
     if fallo is None:
         return None
 
     await asyncio.sleep(SEGUNDA_ESPERA_SEGUNDOS)
+    return await attempt()
 
-    async with sem:
-        return await attempt()
+
+def crear_turnos():
+    """Turnos de descarga: un máximo en total y otro por servidor, para ir
+    deprisa sin saturar a nadie (un servidor saturado parece caído)."""
+    total = asyncio.Semaphore(CONCURRENCY)
+    servidores = {}
+
+    @contextlib.asynccontextmanager
+    async def turno(url):
+        host = urllib.parse.urlparse(url).netloc.lower()
+        propio = servidores.setdefault(host, asyncio.Semaphore(POR_SERVIDOR))
+        async with propio, total:
+            yield
+
+    return turno
 
 
 async def _en_tandas(session, sem, metodo, ids, payload=None):
@@ -433,7 +462,8 @@ async def main():
         channels = await fetch_all_channels(session)
         print(f"Canales encontrados en la base de datos: {len(channels)}")
 
-        sem = asyncio.Semaphore(CONCURRENCY)
+        sem = asyncio.Semaphore(20)  # peticiones a la base de datos
+        turno = crear_turnos()
 
         # 1) Duplicados exactos (mismo enlace de vídeo) — se borran ya,
         # antes incluso de comprobar si funcionan, porque son sobrantes
@@ -453,7 +483,7 @@ async def main():
 
         # 2) Comprobar de verdad si cada canal restante funciona.
         print(f"\nComprobando si funcionan de verdad {len(channels)} canales…")
-        results = await asyncio.gather(*(check_one(session, sem, ch) for ch in channels))
+        results = await asyncio.gather(*(check_one(session, turno, ch) for ch in channels))
 
         fallos = {ch["id"]: f for ch, f in zip(channels, results) if f is not None}
         # Posibles bloqueos por país: no se ocultan ni se borran, y si estaban
@@ -470,7 +500,11 @@ async def main():
         # Freno de seguridad: si falla una parte enorme de golpe, el
         # problema casi seguro no son los canales. No se toca nada.
         if len(channels) >= MINIMO_CANALES_PARA_FRENO:
-            porcentaje = 100 * len(dead) / len(channels)
+            # Solo cuentan los que se caen AHORA: los que ya estaban ocultos
+            # se irían acumulando y el robot acabaría siempre en rojo.
+            visibles = [ch for ch in channels if not ch.get("is_broken")]
+            nuevos = [ch for ch in dead if not ch.get("is_broken")]
+            porcentaje = 100 * len(nuevos) / max(len(visibles), 1)
             if porcentaje > PORCENTAJE_MAXIMO_CAIDOS:
                 await guardar_informe(session, {
                     "started_at": inicio, "finished_at": _now_iso(), "total": len(channels),
@@ -478,7 +512,7 @@ async def main():
                     "note": f"Freno de seguridad: fallaban {porcentaje:.0f} % de los canales, no se ha tocado nada",
                 }, [])
                 print(
-                    f"\nFRENO DE SEGURIDAD: han fallado {len(dead)} de {len(channels)} canales "
+                    f"\nFRENO DE SEGURIDAD: se han caído de golpe {len(nuevos)} de {len(visibles)} canales "
                     f"({porcentaje:.0f} %), más del {PORCENTAJE_MAXIMO_CAIDOS} %. Seguramente es un "
                     "problema de red del servidor y no de los canales, así que NO se ha marcado "
                     "ni borrado ninguno. Vuelve a lanzarlo más tarde desde la pestaña Actions."
