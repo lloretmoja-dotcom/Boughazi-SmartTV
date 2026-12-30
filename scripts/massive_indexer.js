@@ -24,7 +24,10 @@
 const fs = require("fs");
 const path = require("path");
 
-const SUPABASE_URL = (process.env.SUPABASE_URL || "https://oansihwqjcfjackfhgbd.supabase.co").replace(/\/+$/, "");
+// La misma base de datos que usan la tele y el robot revisor. No se lee del
+// secreto SUPABASE_URL: si está mal escrito, el robot no puede conectar.
+const SUPABASE_URL = "https://oansihwqjcfjackfhgbd.supabase.co";
+const ESPERA_REINTENTO_MS = Number(process.env.ESPERA_REINTENTO_MS || 5000);
 const SUPABASE_KEY = (process.env.SUPABASE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
 const DRY_RUN = process.env.DRY_RUN === "1"; // prueba sin escribir nada en Supabase
 
@@ -352,6 +355,24 @@ async function runPool(tasks, concurrency) {
 /* Supabase                                                             */
 /* ------------------------------------------------------------------ */
 
+/* Pide algo a Supabase. Si falla la conexión o el servidor está saturado, lo
+   intenta hasta 4 veces; si no puede, dice qué estaba haciendo y por qué. */
+async function sbFetch(paso, url, options) {
+  for (let intento = 1; ; intento++) {
+    let motivo;
+    try {
+      const res = await fetch(url, options);
+      if (res.status !== 429 && res.status < 500) return res;
+      motivo = `HTTP ${res.status}`;
+    } catch (err) {
+      motivo = (err.cause && (err.cause.code || err.cause.message)) || err.message;
+    }
+    if (intento === 4) throw new Error(`No se pudo ${paso} en Supabase: ${motivo}`);
+    console.log(`Fallo al ${paso} (${motivo}). Reintento ${intento} de 3…`);
+    await new Promise((r) => setTimeout(r, ESPERA_REINTENTO_MS * intento));
+  }
+}
+
 function sbHeaders(extra = {}) {
   return { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, "Content-Type": "application/json", ...extra };
 }
@@ -359,7 +380,8 @@ function sbHeaders(extra = {}) {
 async function sbFetchAllChannels() {
   const all = [];
   for (let offset = 0; ; offset += 1000) {
-    const res = await fetch(
+    const res = await sbFetch(
+      "leer los canales",
       `${SUPABASE_URL}/rest/v1/bt_channels?select=id,name,category,stream_url,channel_number,is_broken&order=id`,
       { headers: sbHeaders({ "Range-Unit": "items", Range: `${offset}-${offset + 999}` }) }
     );
@@ -373,7 +395,7 @@ async function sbFetchAllChannels() {
 
 async function sbInsert(rows) {
   for (let i = 0; i < rows.length; i += 500) {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/bt_channels`, {
+    const res = await sbFetch("añadir canales", `${SUPABASE_URL}/rest/v1/bt_channels`, {
       method: "POST",
       headers: sbHeaders({ Prefer: "return=minimal" }),
       body: JSON.stringify(rows.slice(i, i + 500)),
@@ -383,7 +405,7 @@ async function sbInsert(rows) {
 }
 
 async function sbUpdate(id, values) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/bt_channels?id=eq.${encodeURIComponent(id)}`, {
+  const res = await sbFetch("arreglar un canal", `${SUPABASE_URL}/rest/v1/bt_channels?id=eq.${encodeURIComponent(id)}`, {
     method: "PATCH",
     headers: sbHeaders({ Prefer: "return=minimal" }),
     body: JSON.stringify(values),
@@ -419,8 +441,10 @@ async function collectCandidates(report) {
   return only.size ? candidates.filter((c) => only.has(c.code)) : candidates;
 }
 
+let informeEnCurso = null;
+
 async function main() {
-  const report = {
+  const report = (informeEnCurso = {
     startedAt: new Date(),
     status: "ÉXITO",
     sources: [],
@@ -435,7 +459,7 @@ async function main() {
     totalInDb: 0,
     byCountry: new Map(),
     notes: [],
-  };
+  });
 
   if (!SUPABASE_KEY && !DRY_RUN) {
     throw new Error("Falta el secreto SUPABASE_SERVICE_ROLE_KEY en GitHub (Settings → Secrets → Actions).");
@@ -663,7 +687,8 @@ if (require.main === module) {
       report = await main();
     } catch (err) {
       error = err;
-      report = report || {
+      if (informeEnCurso) informeEnCurso.status = "ERROR";
+      report = report || informeEnCurso || {
         startedAt: new Date(), status: "ERROR", sources: [], analyzed: 0, tested: 0, working: 0, added: 0,
         repaired: 0, alreadyHad: 0, noSignal: 0, brokenInDb: 0, totalInDb: 0, byCountry: new Map(), notes: [],
       };
