@@ -1497,47 +1497,80 @@ class MainActivity : AppCompatActivity() {
         getSharedPreferences("boughazi_tv_movies", MODE_PRIVATE).getLong(movie.videoUrl, 0L) > 0L
 
     private fun openMovie(movie: Movie) {
-        MovieDetail.show(this, movie, movieStarted(movie)) {
-            val intent = if (YouTubeActivity.videoId(movie.videoUrl) != null) {
-                Intent(this, YouTubeActivity::class.java).putExtra(YouTubeActivity.EXTRA_URL, movie.videoUrl)
-            } else {
-                Intent(this, MoviePlayerActivity::class.java).putExtra(MoviePlayerActivity.EXTRA_URL, movie.videoUrl)
-            }
-            startActivity(intent)
-        }
+        MovieDetail.show(this, movie, movieStarted(movie)) { playMovie(movie) }
     }
+
+    private fun playMovie(movie: Movie) {
+        val intent = if (YouTubeActivity.videoId(movie.videoUrl) != null) {
+            Intent(this, YouTubeActivity::class.java).putExtra(YouTubeActivity.EXTRA_URL, movie.videoUrl)
+        } else {
+            Intent(this, MoviePlayerActivity::class.java).putExtra(MoviePlayerActivity.EXTRA_URL, movie.videoUrl)
+        }
+        startActivity(intent)
+    }
+
+    private fun sectionTabs(): List<Pair<String, () -> Unit>> = listOf(
+        "🔍" to { openSearch() },
+        "Películas" to { showMovies() },
+        "Series" to { showSeries() }
+    )
+
+    private fun movieMeta(movie: Movie) =
+        listOfNotNull(movie.year?.toString(), movie.category.ifBlank { null }).joinToString("  ·  ")
 
     private fun renderMovies() {
         val movies = movieCatalog
-        val featured = movies.firstOrNull()
-        if (featured == null) {
+        if (movies.isEmpty()) {
             sectionPage.show(
                 "PELÍCULAS",
                 "Próximamente",
                 "Aquí estarán las películas.",
                 "Ver canales",
                 { showChannelBrowser() },
-                listOf(soonPosters("Estrenos"), soonPosters("Acción"), soonPosters("Comedia"), soonPosters("Infantil"))
+                listOf(soonTop("10 películas nuevas"), soonPosters("Acción"), soonPosters("Comedia"), soonPosters("Infantil")),
+                tabs = sectionTabs(),
+                selectedTab = 1
             )
             return
         }
         val rows = mutableListOf(
-            posterRow("Seguir viendo", movies.filter { movieStarted(it) }),
-            posterRow("Estrenos", movies.take(20))
+            SectionPage.Row("10 películas nuevas", movies.take(10).mapIndexed { position, movie ->
+                SectionPage.Card(
+                    movie.title,
+                    movieMeta(movie),
+                    loadImage = { image -> ImageLoader.load(lifecycleScope, movie.posterUrl, image) },
+                    poster = true,
+                    rank = position + 1
+                ) { openMovie(movie) }
+            }),
+            posterRow("Seguir viendo", movies.filter { movieStarted(it) })
         )
         movies.groupBy { it.category.ifBlank { "Otras" } }.toSortedMap().forEach { (name, list) ->
             rows.add(posterRow(name, list))
         }
+        val slides = movies.take(5).map { movie ->
+            SectionPage.Slide(
+                "ESTRENO",
+                movie.title,
+                movieMeta(movie),
+                movie.description,
+                loadImage = { image -> ImageLoader.load(lifecycleScope, movie.posterUrl, image) },
+                onPlay = { playMovie(movie) },
+                onInfo = { openMovie(movie) }
+            )
+        }
         sectionPage.show(
-            "PELÍCULA DESTACADA",
-            featured.title,
-            featured.description.take(140),
-            "▶  Ver",
-            { openMovie(featured) },
-            rows,
-            art = { image -> ImageLoader.load(lifecycleScope, featured.posterUrl, image) }
+            "PELÍCULAS", "", "", "", { }, rows,
+            tabs = sectionTabs(),
+            selectedTab = 1,
+            slides = slides
         )
     }
+
+    private fun soonTop(title: String) = SectionPage.Row(
+        title,
+        List(10) { SectionPage.Card("Próximamente", poster = true, rank = it + 1) { comingSoon() } }
+    )
 
     private fun showSeries() {
         openPage(navSeries)
@@ -1547,7 +1580,9 @@ class MainActivity : AppCompatActivity() {
             "Aquí estarán las series, con sus temporadas y capítulos.",
             "Ver canales",
             { showChannelBrowser() },
-            listOf(soonPosters("Novedades"), soonPosters("Drama"), soonPosters("Comedia"), soonPosters("Infantil"))
+            listOf(soonTop("10 series nuevas"), soonPosters("Drama"), soonPosters("Comedia"), soonPosters("Infantil")),
+            tabs = sectionTabs(),
+            selectedTab = 2
         )
     }
 
