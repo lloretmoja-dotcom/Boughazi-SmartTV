@@ -1,8 +1,13 @@
 {
   "countries": [],
-  "extra_m3u_sources": [],
+  "extra_m3u_sources": [
+    {
+      "name": "IPTV Nexus (en abierto)",
+      "url": "https://dearbulut.github.io/iptv/playlists/online.m3u"
+    }
+  ],
   "exclude_nsfw": true,
-  "max_new_per_run": 0,
+  "max_new_per_run": 500,
   "check_timeout_seconds": 8,
   "check_concurrency": 128
 }

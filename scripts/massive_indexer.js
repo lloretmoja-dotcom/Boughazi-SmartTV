@@ -284,6 +284,8 @@ function fromM3U(text, sourceName) {
   const out = [];
   for (const it of parseM3U(text)) {
     if (!isHttpUrl(it.url)) continue;
+    // Fuera los canales para adultos también en las listas M3U.
+    if (CONFIG.exclude_nsfw && /\b(xxx|adult|adultos|porn|nsfw)\b|\+18|18\+/i.test(`${it.name} ${it.group}`)) continue;
     const code =
       (/^[A-Za-z]{2}$/.test(it.country) && it.country.toUpperCase()) ||
       countryCodeFromName(it.group) ||
