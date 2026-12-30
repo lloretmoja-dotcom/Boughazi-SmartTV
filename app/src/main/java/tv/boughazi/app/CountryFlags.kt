@@ -48,6 +48,9 @@ object CountryFlags {
         return flagFromCode(code)
     }
 
+    /** Código de dos letras del país, o null si la categoría no es un país. */
+    fun codeFor(category: String): String? = codeByName[normalize(category)]
+
     private fun flagFromCode(code: String): String {
         val cc = code.uppercase(Locale.ROOT)
         if (cc.length != 2 || !cc.all { it in 'A'..'Z' }) return DEFAULT_ICON

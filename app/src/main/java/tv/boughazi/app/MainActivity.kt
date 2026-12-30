@@ -20,11 +20,16 @@ import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -63,6 +68,11 @@ class MainActivity : AppCompatActivity() {
     // en negro sin explicación.
     private var playbackRetries = 0
     private var retryRunnable: Runnable? = null
+
+    // Enlaces de repuesto del canal que se está viendo.
+    private var playingUrl = ""
+    private var backupLinks: ArrayDeque<String>? = null
+    private var backupJob: Job? = null
     /** Vigila que la emisión no se quede parada cargando sin dar error. */
     private val stallWatchdog = Runnable {
         val player = exoPlayer
@@ -107,8 +117,8 @@ class MainActivity : AppCompatActivity() {
         private const val VERSION_CHECK_INTERVAL_MS = 60_000L // 1 minuto
         private const val PAIRING_POLL_INTERVAL_MS = 5_000L
         private const val PRESENCE_INTERVAL_MS = 20_000L
-        private const val MAX_PLAYBACK_RETRIES = 3
-        private const val PLAYBACK_RETRY_DELAY_MS = 3000L
+        private const val MAX_PLAYBACK_RETRIES = 1
+        private const val PLAYBACK_RETRY_DELAY_MS = 1500L
         private const val STALL_TIMEOUT_MS = 12_000L
         private const val EXIT_CONFIRM_WINDOW_MS = 2000L
     }
@@ -598,7 +608,18 @@ class MainActivity : AppCompatActivity() {
         showLoadingOverlay()
         val currentSession = session ?: return
 
-        exoPlayer = ExoPlayer.Builder(this).build().also { player ->
+        // Arranca antes (con 1 segundo de vídeo cargado) y sigue los enlaces
+        // que saltan de http a https, que si no dan error.
+        val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(30_000, 50_000, 1_000, 3_000)
+            .build()
+        exoPlayer = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(this).setDataSourceFactory(DefaultDataSource.Factory(this, http))
+            )
+            .setLoadControl(loadControl)
+            .build().also { player ->
             playerView.player = player
             // El canal va en silencio mientras suena la música de entrada.
             player.volume = 0f
@@ -1640,10 +1661,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun playChannel(index: Int) {
         playbackRetries = 0
+        cancelBackups()
         startPlayback(index)
     }
 
-    private fun startPlayback(index: Int) {
+    private fun cancelBackups() {
+        backupJob?.cancel()
+        backupJob = null
+        backupLinks = null
+    }
+
+    private fun startPlayback(index: Int, url: String? = null) {
         if (index !in allChannels.indices) return
         retryRunnable?.let { handler.removeCallbacks(it) }
         currentIndex = index
@@ -1653,8 +1681,9 @@ class MainActivity : AppCompatActivity() {
             .putString("last_channel", channel.id)
             .putBoolean("last_favorites", favoritesMode)
             .apply()
+        playingUrl = url ?: channel.streamUrl
         exoPlayer?.apply {
-            setMediaItem(MediaItem.fromUri(channel.streamUrl))
+            setMediaItem(MediaItem.fromUri(playingUrl))
             prepare()
             playWhenReady = !isVideoPaused()
         }
@@ -1672,7 +1701,10 @@ class MainActivity : AppCompatActivity() {
     private fun onPlaybackFailed() {
         val failedIndex = currentIndex
         if (failedIndex !in allChannels.indices) return
-        if (playbackRetries < MAX_PLAYBACK_RETRIES) {
+        // Mientras se buscan repuestos no hay nada más que hacer.
+        if (backupJob?.isActive == true) return
+        // Un repuesto que falla no se reintenta: se pasa al siguiente.
+        if (backupLinks == null && playbackRetries < MAX_PLAYBACK_RETRIES) {
             playbackRetries++
             Toast.makeText(
                 this,
@@ -1680,12 +1712,36 @@ class MainActivity : AppCompatActivity() {
                 Toast.LENGTH_SHORT
             ).show()
             val runnable = Runnable {
-                if (currentIndex == failedIndex) startPlayback(failedIndex)
+                if (currentIndex == failedIndex) startPlayback(failedIndex, playingUrl)
             }
             retryRunnable = runnable
             handler.postDelayed(runnable, PLAYBACK_RETRY_DELAY_MS)
         } else {
-            showChannelUnavailable(allChannels[failedIndex])
+            tryBackup(allChannels[failedIndex])
+        }
+    }
+
+    /** Prueba el siguiente enlace de repuesto; si no quedan, avisa. */
+    private fun tryBackup(channel: Channel) {
+        handler.removeCallbacks(stallWatchdog)
+        val links = backupLinks
+        if (links == null) {
+            Toast.makeText(this, "Buscando otro enlace…", Toast.LENGTH_SHORT).show()
+            backupJob = lifecycleScope.launch {
+                val found = BackupLinks.find(channel, allChannels)
+                backupJob = null
+                if (allChannels.getOrNull(currentIndex)?.id != channel.id) return@launch
+                backupLinks = ArrayDeque(found)
+                tryBackup(channel)
+            }
+            return
+        }
+        val next = links.removeFirstOrNull()
+        if (next == null) {
+            exoPlayer?.stop()
+            showChannelUnavailable(channel)
+        } else {
+            startPlayback(currentIndex, next)
         }
     }
 
@@ -1996,6 +2052,7 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
         handler.removeCallbacks(stallWatchdog)
         exoPlayer?.stop()
+        cancelBackups()
         retryRunnable?.let { handler.removeCallbacks(it) }
         presenceRunnable?.let { handler.removeCallbacks(it) }
         channelRefreshRunnable?.let { handler.removeCallbacks(it) }
