@@ -402,6 +402,43 @@
             app:use_controller="false"
             app:resize_mode="fill" />
 
+        <!-- Mientras entra un canal: su logo con luz, como en la referencia -->
+        <FrameLayout
+            android:id="@+id/zapSplash"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/zap_background"
+            android:visibility="gone">
+
+            <View
+                android:id="@+id/zapGlow"
+                android:layout_width="520dp"
+                android:layout_height="520dp"
+                android:layout_marginStart="-160dp"
+                android:layout_marginTop="-240dp"
+                android:background="@drawable/zap_glow" />
+
+            <ImageView
+                android:id="@+id/zapLogo"
+                android:layout_width="260dp"
+                android:layout_height="140dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:scaleType="fitCenter" />
+
+            <TextView
+                android:id="@+id/zapName"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:padding="24dp"
+                android:textColor="#FFFFFF"
+                android:textSize="34sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </FrameLayout>
+
         <View
             android:id="@+id/browserShade"
             android:layout_width="match_parent"

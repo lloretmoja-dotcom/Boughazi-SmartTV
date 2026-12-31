@@ -72,6 +72,12 @@ class MainActivity : AppCompatActivity() {
     // Enlaces de repuesto del canal que se está viendo.
     private var playingUrl = ""
     private var previousChannelId: String? = null
+
+    // Canales que no abren: se pasa solo al siguiente.
+    private var zapDirection = 1
+    private var autoSkips = 0
+    private var autoSkipping = false
+    private val openDeadline = Runnable { skipDeadChannel() }
     private var backupLinks: ArrayDeque<String>? = null
     private var backupJob: Job? = null
     /** Vigila que la emisión no se quede parada cargando sin dar error. */
@@ -119,6 +125,8 @@ class MainActivity : AppCompatActivity() {
         private const val PAIRING_POLL_INTERVAL_MS = 5_000L
         private const val PRESENCE_INTERVAL_MS = 20_000L
         private const val MAX_PLAYBACK_RETRIES = 1
+        private const val OPEN_TIMEOUT_MS = 15_000L
+        private const val MAX_AUTO_SKIPS = 12
         private const val PLAYBACK_RETRY_DELAY_MS = 1500L
         private const val STALL_TIMEOUT_MS = 12_000L
         private const val EXIT_CONFIRM_WINDOW_MS = 2000L
@@ -142,6 +150,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var favorites: FavoritesStore
     private val favCategory = "★ Favoritos"
     private val allCategory = "Todos los canales"
+    /** Los directos propios: enlaces de YouTube y canales de la categoría "BH". */
+    private val signalCategory = "Señal BH"
     private val pickCountry = "Elegir país"
     private val searchCategory = "Búsqueda"
     private var searchQuery = ""
@@ -632,7 +642,12 @@ class MainActivity : AppCompatActivity() {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     handler.removeCallbacks(stallWatchdog)
                     when (playbackState) {
-                        Player.STATE_READY -> playbackRetries = 0
+                        Player.STATE_READY -> {
+                            playbackRetries = 0
+                            autoSkips = 0
+                            handler.removeCallbacks(openDeadline)
+                            hideSplash()
+                        }
                         Player.STATE_BUFFERING -> handler.postDelayed(stallWatchdog, STALL_TIMEOUT_MS)
                         // Un directo no "termina": si pasa, es un corte.
                         Player.STATE_ENDED -> onPlaybackFailed()
@@ -1042,7 +1057,7 @@ class MainActivity : AppCompatActivity() {
     /** Países + (si hay) la carpeta "★ Favoritos" arriba del todo. */
     /** Como en la referencia: Favoritos, el país elegido y Todos los canales. */
     private fun displayCategories(): List<String> =
-        listOf(favCategory, chosenCountry() ?: pickCountry, allCategory)
+        listOf(signalCategory, favCategory, chosenCountry() ?: pickCountry, allCategory)
 
     /** El país elegido, solo si todavía tiene canales. */
     private fun chosenCountry(): String? = savedCountry()?.takeIf { it in categories }
@@ -1053,9 +1068,13 @@ class MainActivity : AppCompatActivity() {
             allChannels.filter { it.id in favIds }
         }
         allCategory -> allChannels
+        signalCategory -> liveVideos + allChannels.filter { isOwnCategory(it.category) }
         searchCategory -> allChannels.filter { it.name.contains(searchQuery, ignoreCase = true) }
         else -> allChannels.filter { it.category == category }
     }
+
+    private fun isOwnCategory(category: String): Boolean =
+        category.equals("BH", ignoreCase = true) || category.equals(signalCategory, ignoreCase = true)
 
     private fun refreshCategoryList() {
         val cats = displayCategories()
@@ -1063,6 +1082,7 @@ class MainActivity : AppCompatActivity() {
             cats.map {
                 val count = channelsFor(it).size.toString()
                 when (it) {
+                    signalCategory -> RowItem(title = it, subtitle = count, icon = R.drawable.app_logo)
                     favCategory -> RowItem(title = "Favoritos", subtitle = count)
                     allCategory -> RowItem(title = it, subtitle = count)
                     pickCountry -> RowItem(title = "Elegir país  ▾")
@@ -1073,7 +1093,9 @@ class MainActivity : AppCompatActivity() {
             val picked = cats[position]
             when {
                 // La fila del país abre las tarjetas para cambiarlo.
-                picked != favCategory && picked != allCategory -> chooseCountry()
+                picked == signalCategory && channelsFor(signalCategory).isEmpty() ->
+                    Toast.makeText(this, "Añade tus directos desde Admin → Añadir canal", Toast.LENGTH_LONG).show()
+                picked != signalCategory && picked != favCategory && picked != allCategory -> chooseCountry()
                 picked == favCategory && channelsFor(favCategory).isEmpty() ->
                     Toast.makeText(this, "Mantén OK sobre un canal para guardarlo", Toast.LENGTH_LONG).show()
                 else -> onCategorySelected(picked)
@@ -1126,8 +1148,15 @@ class MainActivity : AppCompatActivity() {
                     channelsList.adapter?.notifyItemChanged(position, "fav")
                 }
             }
-        ) { position ->
+        ) select@{ position ->
             val chosen = channelsInCategory[position]
+            if (YouTubeActivity.videoId(chosen.streamUrl) != null) {
+                startActivity(
+                    Intent(this, YouTubeActivity::class.java)
+                        .putExtra(YouTubeActivity.EXTRA_URL, chosen.streamUrl)
+                )
+                return@select
+            }
             val flatIndex = allChannels.indexOfFirst { it.id == chosen.id }
             favoritesMode = (category == favCategory)
             if (flatIndex >= 0) playChannel(flatIndex)
@@ -1151,7 +1180,7 @@ class MainActivity : AppCompatActivity() {
     /** Elegir país en cuadrícula: la primera vez y desde Ajustes. */
     private fun chooseCountry() {
         if (isFinishing || categories.isEmpty()) return
-        val countries = listOf("") + categories.sorted()
+        val countries = listOf("") + categories.filterNot { isOwnCategory(it) }.sorted()
         val selected = countries.indexOf(savedCountry() ?: "").coerceAtLeast(0)
         val density = resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
@@ -1664,7 +1693,14 @@ class MainActivity : AppCompatActivity() {
         // Se apunta el canal que se deja, para volver a él con ◀.
         val leaving = allChannels.getOrNull(currentIndex)?.id
         val entering = allChannels.getOrNull(index)?.id
-        if (leaving != null && entering != null && leaving != entering) previousChannelId = leaving
+        // Al saltar solo un canal caído no se apunta: ◀ vuelve al último que se vio.
+        if (!autoSkipping) {
+            autoSkips = 0
+            if (leaving != null && entering != null && leaving != entering) previousChannelId = leaving
+        }
+        handler.removeCallbacks(openDeadline)
+        handler.postDelayed(openDeadline, OPEN_TIMEOUT_MS)
+        allChannels.getOrNull(index)?.let { showSplash(it) }
         playbackRetries = 0
         cancelBackups()
         startPlayback(index)
@@ -1711,7 +1747,6 @@ class MainActivity : AppCompatActivity() {
         // Un repuesto que falla no se reintenta: se pasa al siguiente.
         if (backupLinks == null && playbackRetries < MAX_PLAYBACK_RETRIES) {
             playbackRetries++
-            showNotice("Reconectando…\nجارٍ إعادة الاتصال…\nReconnecting…")
             val runnable = Runnable {
                 if (currentIndex == failedIndex) startPlayback(failedIndex, playingUrl)
             }
@@ -1727,7 +1762,6 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacks(stallWatchdog)
         val links = backupLinks
         if (links == null) {
-            showNotice("Buscando otro enlace…\nجارٍ البحث عن رابط آخر…\nLooking for another link…")
             backupJob = lifecycleScope.launch {
                 val found = BackupLinks.find(channel, allChannels)
                 backupJob = null
@@ -1739,27 +1773,65 @@ class MainActivity : AppCompatActivity() {
         }
         val next = links.removeFirstOrNull()
         if (next == null) {
-            exoPlayer?.stop()
-            showChannelUnavailable(channel)
+            skipDeadChannel()
         } else {
             startPlayback(currentIndex, next)
         }
     }
 
-    private fun showChannelUnavailable(channel: Channel) {
-        showNotice(
-            "${channel.name}: canal no disponible. Prueba otro.\n" +
-                "القناة غير متاحة حالياً. جرّب قناة أخرى.\n" +
-                "Channel not available. Try another one."
-        )
+    /** El canal no abre: pantalla en negro y, enseguida, el siguiente. */
+    private fun skipDeadChannel() {
+        handler.removeCallbacks(openDeadline)
+        handler.removeCallbacks(stallWatchdog)
+        retryRunnable?.let { handler.removeCallbacks(it) }
+        cancelBackups()
+        // Con películas u otra sección encima no se cambia nada.
+        if (isVideoPaused()) return
+        exoPlayer?.stop()
+        hideSplash()
+        osdContainer.visibility = View.GONE
+        // Si fallan muchos seguidos (por ejemplo, sin internet), se para.
+        if (autoSkips >= MAX_AUTO_SKIPS) return
+        autoSkips++
+        val next = Runnable {
+            autoSkipping = true
+            if (zapDirection < 0) zapPrevious() else zapNext()
+            autoSkipping = false
+        }
+        retryRunnable = next
+        handler.postDelayed(next, 800L)
     }
 
-    /** Aviso en la franja de abajo, en español, árabe e inglés. */
-    private fun showNotice(text: String) {
-        osdHideRunnable?.let { handler.removeCallbacks(it) }
-        osdNumber.text = ""
-        osdName.text = text
-        osdContainer.visibility = View.VISIBLE
+    private fun showSplash(channel: Channel) {
+        val splash = findViewById<View>(R.id.zapSplash)
+        val logo = findViewById<ImageView>(R.id.zapLogo)
+        val name = findViewById<TextView>(R.id.zapName)
+        val glow = findViewById<View>(R.id.zapGlow)
+        ImageLoader.load(lifecycleScope, channel.logoUrl, logo)
+        name.text = channel.name
+        name.visibility = if (channel.logoUrl.isNullOrBlank()) View.VISIBLE else View.GONE
+        // Si el logo no llega, se enseña el nombre.
+        handler.postDelayed({
+            if (logo.drawable == null && name.text == channel.name) name.visibility = View.VISIBLE
+        }, 2500L)
+        splash.animate().cancel()
+        splash.alpha = 1f
+        splash.visibility = View.VISIBLE
+        // La luz cruza despacio por arriba y el logo se acerca un poco.
+        glow.animate().cancel()
+        glow.translationX = 0f
+        glow.animate().translationX(splash.width * 0.6f).setDuration(4000L).start()
+        logo.animate().cancel()
+        logo.scaleX = 0.92f
+        logo.scaleY = 0.92f
+        logo.animate().scaleX(1.06f).scaleY(1.06f).setDuration(4000L).start()
+    }
+
+    private fun hideSplash() {
+        val splash = findViewById<View>(R.id.zapSplash)
+        if (splash.visibility != View.VISIBLE) return
+        splash.animate().alpha(0f).setDuration(250L)
+            .withEndAction { splash.visibility = View.GONE }.start()
     }
 
     // Al cambiar de canal con el mando (CH+/CH-), nos quedamos siempre
@@ -1781,6 +1853,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun zapNext() {
+        zapDirection = 1
         val current = allChannels.getOrNull(currentIndex) ?: return
         val channelsInCategory = playlistFor(current)
         val posInCategory = channelsInCategory.indexOfFirst { it.id == current.id }
@@ -1791,6 +1864,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun zapPrevious() {
+        zapDirection = -1
         val current = allChannels.getOrNull(currentIndex) ?: return
         val channelsInCategory = playlistFor(current)
         val posInCategory = channelsInCategory.indexOfFirst { it.id == current.id }
@@ -2085,6 +2159,7 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacks(stallWatchdog)
         exoPlayer?.stop()
         cancelBackups()
+        handler.removeCallbacks(openDeadline)
         retryRunnable?.let { handler.removeCallbacks(it) }
         presenceRunnable?.let { handler.removeCallbacks(it) }
         channelRefreshRunnable?.let { handler.removeCallbacks(it) }

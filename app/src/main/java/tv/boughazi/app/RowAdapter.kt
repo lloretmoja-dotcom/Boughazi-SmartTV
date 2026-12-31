@@ -14,7 +14,9 @@ import androidx.recyclerview.widget.RecyclerView
 data class RowItem(
     val flag: String = "",
     val title: String,
-    val subtitle: String = ""
+    val subtitle: String = "",
+    /** Dibujo junto al nombre (el logo en "Señal BH"); 0 = ninguno. */
+    val icon: Int = 0
 )
 
 class RowAdapter(
@@ -30,6 +32,7 @@ class RowAdapter(
         val flag: TextView = view.findViewById(R.id.row_flag)
         val title: TextView = view.findViewById(R.id.row_title)
         val subtitle: TextView = view.findViewById(R.id.row_subtitle)
+        val icon: android.widget.ImageView = view.findViewById(R.id.row_icon)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RowViewHolder {
@@ -44,6 +47,8 @@ class RowAdapter(
         holder.flag.visibility = if (item.flag.isEmpty()) View.GONE else View.VISIBLE
         holder.title.text = item.title
         holder.subtitle.text = item.subtitle
+        holder.icon.visibility = if (item.icon == 0) View.GONE else View.VISIBLE
+        if (item.icon != 0) holder.icon.setImageResource(item.icon)
         holder.itemView.setOnClickListener { onSelect(position) }
         val longCallback = onLongSelect
         if (longCallback != null) {

@@ -21,14 +21,26 @@
 
     <TextView
         android:id="@+id/row_title"
-        android:layout_width="0dp"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
         android:textColor="@color/row_text"
         android:duplicateParentState="true"
         android:textSize="15sp"
         android:maxLines="1"
         android:ellipsize="end" />
+
+    <ImageView
+        android:id="@+id/row_icon"
+        android:layout_width="22dp"
+        android:layout_height="22dp"
+        android:layout_marginStart="8dp"
+        android:contentDescription="@null"
+        android:visibility="gone" />
+
+    <View
+        android:layout_width="0dp"
+        android:layout_height="1dp"
+        android:layout_weight="1" />
 
     <TextView
         android:id="@+id/row_subtitle"
