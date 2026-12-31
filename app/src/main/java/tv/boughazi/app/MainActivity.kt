@@ -24,6 +24,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.GridLayoutManager
@@ -77,6 +78,7 @@ class MainActivity : AppCompatActivity() {
     private var zapDirection = 1
     private var autoSkips = 0
     private var autoSkipping = false
+    private var hasPlayed = false
     private val openDeadline = Runnable { skipDeadChannel() }
     private var backupLinks: ArrayDeque<String>? = null
     private var backupJob: Job? = null
@@ -125,7 +127,9 @@ class MainActivity : AppCompatActivity() {
         private const val PAIRING_POLL_INTERVAL_MS = 5_000L
         private const val PRESENCE_INTERVAL_MS = 20_000L
         private const val MAX_PLAYBACK_RETRIES = 1
-        private const val OPEN_TIMEOUT_MS = 15_000L
+        private const val OPEN_TIMEOUT_MS = 5_000L
+        // Al abrir la app, la conexión tarda más en arrancar.
+        private const val FIRST_OPEN_TIMEOUT_MS = 12_000L
         private const val MAX_AUTO_SKIPS = 12
         private const val PLAYBACK_RETRY_DELAY_MS = 1500L
         private const val STALL_TIMEOUT_MS = 12_000L
@@ -619,17 +623,22 @@ class MainActivity : AppCompatActivity() {
         showLoadingOverlay()
         val currentSession = session ?: return
 
-        // Arranca antes (con 1 segundo de vídeo cargado) y sigue los enlaces
+        // Arranca antes (con medio segundo de vídeo cargado) y sigue los enlaces
         // que saltan de http a https, que si no dan error.
         val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(30_000, 50_000, 1_000, 3_000)
+            .setBufferDurationsMs(30_000, 50_000, 500, 3_000)
+            .build()
+        // Empieza con una calidad ligera, que llega antes, y luego sube sola.
+        val bandwidth = DefaultBandwidthMeter.Builder(this)
+            .setInitialBitrateEstimate(800_000L)
             .build()
         exoPlayer = ExoPlayer.Builder(this)
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(this).setDataSourceFactory(DefaultDataSource.Factory(this, http))
             )
             .setLoadControl(loadControl)
+            .setBandwidthMeter(bandwidth)
             .build().also { player ->
             playerView.player = player
             // El canal va en silencio mientras suena la música de entrada.
@@ -645,6 +654,11 @@ class MainActivity : AppCompatActivity() {
                         Player.STATE_READY -> {
                             playbackRetries = 0
                             autoSkips = 0
+                            hasPlayed = true
+                            // El canal que de verdad se ve es el que se recuerda.
+                            allChannels.getOrNull(currentIndex)?.let {
+                                countryPrefs.edit().putString("last_channel", it.id).apply()
+                            }
                             handler.removeCallbacks(openDeadline)
                             hideSplash()
                         }
@@ -1699,7 +1713,7 @@ class MainActivity : AppCompatActivity() {
             if (leaving != null && entering != null && leaving != entering) previousChannelId = leaving
         }
         handler.removeCallbacks(openDeadline)
-        handler.postDelayed(openDeadline, OPEN_TIMEOUT_MS)
+        handler.postDelayed(openDeadline, if (hasPlayed) OPEN_TIMEOUT_MS else FIRST_OPEN_TIMEOUT_MS)
         allChannels.getOrNull(index)?.let { showSplash(it) }
         playbackRetries = 0
         cancelBackups()
@@ -1718,10 +1732,13 @@ class MainActivity : AppCompatActivity() {
         currentIndex = index
         val channel = allChannels[index]
         // Se recuerda para volver a este mismo canal al abrir la app otra vez.
-        countryPrefs.edit()
-            .putString("last_channel", channel.id)
-            .putBoolean("last_favorites", favoritesMode)
-            .apply()
+        // Al saltar solo canales caídos no se guarda hasta que uno se vea.
+        if (!autoSkipping) {
+            countryPrefs.edit()
+                .putString("last_channel", channel.id)
+                .putBoolean("last_favorites", favoritesMode)
+                .apply()
+        }
         playingUrl = url ?: channel.streamUrl
         exoPlayer?.apply {
             setMediaItem(MediaItem.fromUri(playingUrl))
