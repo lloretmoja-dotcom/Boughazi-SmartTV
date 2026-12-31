@@ -71,6 +71,7 @@ class MainActivity : AppCompatActivity() {
 
     // Enlaces de repuesto del canal que se está viendo.
     private var playingUrl = ""
+    private var previousChannelId: String? = null
     private var backupLinks: ArrayDeque<String>? = null
     private var backupJob: Job? = null
     /** Vigila que la emisión no se quede parada cargando sin dar error. */
@@ -1660,6 +1661,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun playChannel(index: Int) {
+        // Se apunta el canal que se deja, para volver a él con ◀.
+        val leaving = allChannels.getOrNull(currentIndex)?.id
+        val entering = allChannels.getOrNull(index)?.id
+        if (leaving != null && entering != null && leaving != entering) previousChannelId = leaving
         playbackRetries = 0
         cancelBackups()
         startPlayback(index)
@@ -1706,11 +1711,7 @@ class MainActivity : AppCompatActivity() {
         // Un repuesto que falla no se reintenta: se pasa al siguiente.
         if (backupLinks == null && playbackRetries < MAX_PLAYBACK_RETRIES) {
             playbackRetries++
-            Toast.makeText(
-                this,
-                "Reconectando… ($playbackRetries de $MAX_PLAYBACK_RETRIES)",
-                Toast.LENGTH_SHORT
-            ).show()
+            showNotice("Reconectando…\nجارٍ إعادة الاتصال…\nReconnecting…")
             val runnable = Runnable {
                 if (currentIndex == failedIndex) startPlayback(failedIndex, playingUrl)
             }
@@ -1726,7 +1727,7 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacks(stallWatchdog)
         val links = backupLinks
         if (links == null) {
-            Toast.makeText(this, "Buscando otro enlace…", Toast.LENGTH_SHORT).show()
+            showNotice("Buscando otro enlace…\nجارٍ البحث عن رابط آخر…\nLooking for another link…")
             backupJob = lifecycleScope.launch {
                 val found = BackupLinks.find(channel, allChannels)
                 backupJob = null
@@ -1746,9 +1747,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showChannelUnavailable(channel: Channel) {
+        showNotice(
+            "${channel.name}: canal no disponible. Prueba otro.\n" +
+                "القناة غير متاحة حالياً. جرّب قناة أخرى.\n" +
+                "Channel not available. Try another one."
+        )
+    }
+
+    /** Aviso en la franja de abajo, en español, árabe e inglés. */
+    private fun showNotice(text: String) {
         osdHideRunnable?.let { handler.removeCallbacks(it) }
         osdNumber.text = ""
-        osdName.text = "${channel.name}: canal no disponible ahora. Prueba otro con CH+ / CH−."
+        osdName.text = text
         osdContainer.visibility = View.VISIBLE
     }
 
@@ -1788,6 +1798,12 @@ class MainActivity : AppCompatActivity() {
         val prevChannel = channelsInCategory[(posInCategory - 1 + channelsInCategory.size) % channelsInCategory.size]
         val flatIndex = allChannels.indexOfFirst { it.id == prevChannel.id }
         if (flatIndex >= 0) playChannel(flatIndex)
+    }
+
+    /** Vuelve al canal que se estaba viendo antes (como el botón "canal anterior"). */
+    private fun zapBack() {
+        val index = allChannels.indexOfFirst { it.id == previousChannelId }
+        if (index >= 0) playChannel(index)
     }
 
     private fun showOsd(channel: Channel) {
@@ -1861,9 +1877,25 @@ class MainActivity : AppCompatActivity() {
                 handleBackOnMainSection()
                 return true
             }
-            KeyEvent.KEYCODE_DPAD_UP -> {
-                if (categoriesColumn.visibility != View.VISIBLE && channelsList.visibility != View.VISIBLE) {
-                    showChannelBrowser()
+            // Viendo la tele: ▲ y ▼ cambian de canal, ◀ vuelve al anterior y
+            // ▶ (u OK) abre la lista. Dejar la flecha apretada no salta canales.
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (watching) {
+                    if ((event?.repeatCount ?: 0) == 0) {
+                        if (key == KeyEvent.KEYCODE_DPAD_UP) zapNext() else zapPrevious()
+                    }
+                    return true
+                }
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                if (watching) {
+                    zapBack()
+                    return true
+                }
+            }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (watching) {
+                    openBrowserAtCurrentChannel()
                     return true
                 }
             }
@@ -1923,7 +1955,7 @@ class MainActivity : AppCompatActivity() {
     private fun onDigitEntered(digit: Int) {
         numberBuffer.append(digit)
         osdNumber.text = numberBuffer.toString()
-        osdName.text = "Introduce el número de canal…"
+        osdName.text = "Número de canal… · رقم القناة… · Channel number…"
         osdContainer.visibility = View.VISIBLE
 
         numberEntryRunnable?.let { handler.removeCallbacks(it) }
@@ -1946,7 +1978,7 @@ class MainActivity : AppCompatActivity() {
         if (index >= 0) {
             playChannel(index)
         } else {
-            osdName.text = "Canal $typed no encontrado"
+            osdName.text = "Canal $typed no encontrado\nالقناة $typed غير موجودة\nChannel $typed not found"
             handler.postDelayed({ osdContainer.visibility = View.GONE }, 1500)
         }
     }
