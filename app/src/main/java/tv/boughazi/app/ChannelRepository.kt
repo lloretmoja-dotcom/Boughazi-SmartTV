@@ -119,6 +119,33 @@ class ChannelRepository {
         ChannelsResult.Success(allChannels, totalReportedByServer)
     }
 
+    /**
+     * true solo si el servidor confirma que esta cuenta ya no tiene un código
+     * activo (y no es la del admin). Ante la duda, false.
+     */
+    suspend fun accessRevoked(session: UserSession): Boolean = withContext(Dispatchers.IO) {
+        askServer("bt_has_access", session) == "false" &&
+            askServer("bt_is_admin", session) != "true"
+    }
+
+    private fun askServer(function: String, session: UserSession): String? {
+        return try {
+            val conn = URL("${SupabaseConfig.URL}/rest/v1/rpc/$function").openConnection() as HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.setRequestProperty("apikey", SupabaseConfig.ANON_KEY)
+            conn.setRequestProperty("Authorization", "Bearer ${session.accessToken}")
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.connectTimeout = 15000
+            conn.readTimeout = 15000
+            conn.doOutput = true
+            conn.outputStream.use { it.write("{}".toByteArray()) }
+            if (conn.responseCode !in 200..299) return null
+            conn.inputStream.bufferedReader().use { it.readText() }.trim()
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     private fun describeError(rawBody: String): String {
         return try {
             val obj = JSONObject(rawBody)

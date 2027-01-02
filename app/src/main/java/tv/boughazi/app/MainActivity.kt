@@ -870,6 +870,15 @@ class MainActivity : AppCompatActivity() {
                 // o a otra lista vinculada): los canales son otros.
                 val sourceChanged = activeSourceKey() != sourceBefore
 
+                // Lista oficial vacía (se están volviendo a subir los canales):
+                // se conservan los que ya hay, en pantalla y en la copia. Solo
+                // se quitan si a esta cuenta se le ha retirado el acceso.
+                if (result.channels.isEmpty() && hadChannelsBefore && !sourceChanged &&
+                    activePairing == null && !channelRepository.accessRevoked(session ?: currentSession)
+                ) {
+                    return
+                }
+
                 allChannels = withoutLiveVideos(result.channels)
                 categories = allChannels.map { it.category }.distinct()
                 updateDebugInfo(allChannels.size, categories.size, result.totalReportedByServer)
